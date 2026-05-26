@@ -1,0 +1,69 @@
+<div class="page">
+  <div class="page-header">
+    <div>
+      <h2 style="font-size:22px;">User Management</h2>
+      <p class="subtitle">Approve pending registrations and manage user access.</p>
+    </div>
+  </div>
+
+  @if (loading()) {
+    <p class="status">Loading…</p>
+  } @else if (error()) {
+    <p class="status error">{{ error() }}</p>
+  } @else {
+    <div class="summary-line">
+      {{ totalCount() }} total users · <span class="accent-pending">{{ pendingCount() }} pending approval</span>
+    </div>
+
+    <div class="table-wrap">
+      <table class="flat">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Full Name</th>
+            <th>Email</th>
+            <th>Role</th>
+            <th>Status</th>
+            <th>Registered At</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (u of rows(); track u.userId) {
+            <tr [class.row-pending]="isPending(u)">
+              <td>{{ u.userId }}</td>
+              <td>{{ u.name }}</td>
+              <td>{{ u.email }}</td>
+              <td>{{ u.role }}</td>
+              <td><span [class]="pillClass(u)">{{ pillLabel(u) }}</span></td>
+              <td>{{ formatRegistered(u) }}</td>
+              <td>
+                <div class="btn-row">
+                  @if (u.deleted) {
+                    <button class="approve small" type="button" [disabled]="u.busy" (click)="restore(u)">Restore</button>
+                  } @else if (isCustomer(u)) {
+                    <span class="muted">Auto-approved</span>
+                  } @else if (isPending(u)) {
+                    <button class="approve small" type="button" [disabled]="u.busy" (click)="approve(u)">Approve</button>
+                    <button class="danger small" type="button" [disabled]="u.busy" (click)="reject(u)">Reject</button>
+                  } @else if (isActive(u)) {
+                    <button class="subtle small" type="button" [disabled]="u.busy" (click)="deactivate(u)">Deactivate</button>
+                  } @else {
+                    <button class="approve small" type="button" [disabled]="u.busy" (click)="approve(u)">Approve</button>
+                  }
+                  @if (u.msg) {
+                    <span class="row-msg" [class.success]="u.msg.tone === 'success'" [class.error]="u.msg.tone === 'error'">
+                      {{ u.msg.text }}
+                    </span>
+                  }
+                </div>
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="7"><span class="muted">No users.</span></td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</div>

@@ -1,0 +1,5 @@
+:host { display: block; }
+
+/* Scoped scheduled-status pill — global stylesheet only ships pills
+   for the lifecycle statuses other modules use. */
+.pill.scheduled { background: #0ea5e9; }

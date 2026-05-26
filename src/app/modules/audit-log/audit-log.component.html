@@ -1,0 +1,41 @@
+<div class="page">
+  <div class="page-header">
+    <div>
+      <h1>Audit Log</h1>
+      <p class="subtitle">System activity and change history.</p>
+    </div>
+  </div>
+
+  @if (loading()) {
+    <p class="status">Loading audit log…</p>
+  } @else if (error()) {
+    <p class="status error">{{ error() }}</p>
+  } @else {
+    <div class="table-wrap">
+      <table class="flat">
+        <thead>
+          <tr>
+            <th>User ID</th>
+            <th>Action</th>
+            <th>Actor</th>
+            <th>Timestamp</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (e of rows(); track e.auditId + '-' + e.serviceName) {
+            <tr>
+              <td>{{ e.userId || '—' }}</td>
+              <td>{{ e.action }}</td>
+              <td>{{ actorOf(e) }}</td>
+              <td>{{ formatTime(e.timestamp) }}</td>
+              <td [title]="e.details">{{ truncate(e.details) }}</td>
+            </tr>
+          } @empty {
+            <tr><td colspan="5"><span class="muted">No audit entries.</span></td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</div>

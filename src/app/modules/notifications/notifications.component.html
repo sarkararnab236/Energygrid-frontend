@@ -1,0 +1,55 @@
+<div class="page">
+  <div class="page-header">
+    <h1>Notifications</h1>
+    @if (hasUnread()) {
+      <button class="primary" type="button" [disabled]="busyAll()" (click)="markAllRead()">
+        {{ busyAll() ? 'Marking…' : 'Mark All Read' }}
+      </button>
+    }
+  </div>
+
+  @if (loading()) {
+    <p class="status">Loading…</p>
+  } @else if (error()) {
+    <p class="status error">{{ error() }}</p>
+  } @else {
+    <div class="table-wrap">
+      <table class="flat">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Priority</th>
+            <th>Category</th>
+            <th>Message</th>
+            <th>Entity</th>
+            <th>Status</th>
+            <th>Created At</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (n of rows(); track n.id) {
+            <tr>
+              <td>{{ n.id }}</td>
+              <td><span [class]="severityPill(n.severity)">{{ (n.severity || '—') | lowercase }}</span></td>
+              <td>{{ n.category }}</td>
+              <td>{{ n.message }}</td>
+              <td>{{ n.relatedEntityType || '—' }} #{{ n.entityId }}</td>
+              <td>{{ n.status }}</td>
+              <td>{{ n.createdAt | date:'yyyy-MM-dd HH:mm' }}</td>
+              <td>
+                @if (n.status === 'UNREAD') {
+                  <button class="subtle small" type="button" (click)="markRead(n)">Dismiss</button>
+                } @else {
+                  <span class="muted">read</span>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="8"><span class="muted">No notifications.</span></td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</div>

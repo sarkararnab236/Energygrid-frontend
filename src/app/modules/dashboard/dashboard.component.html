@@ -1,0 +1,56 @@
+<div class="page">
+  <div class="welcome">
+    <h2>Welcome, {{ user()?.name || 'EnergyGrid User' }}</h2>
+    <p class="muted">EnergyGrid Console</p>
+  </div>
+
+  @if (showKpis()) {
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <svg class="kpi-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path [attr.d]="kpiIcons.bolt"></path>
+        </svg>
+        <div class="kpi-value">{{ activeAssets() }}</div>
+        <div class="kpi-label">Total Active Assets</div>
+      </div>
+      <div class="kpi-card">
+        <svg class="kpi-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path [attr.d]="kpiIcons.chart"></path>
+        </svg>
+        <div class="kpi-value">{{ totalCapacity() }}</div>
+        <div class="kpi-label">Total Capacity (kW)</div>
+      </div>
+      <div class="kpi-card">
+        <svg class="kpi-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path [attr.d]="kpiIcons.warn"></path>
+        </svg>
+        <div class="kpi-value">{{ openOutages() }}</div>
+        <div class="kpi-label">Open Outages</div>
+      </div>
+      <div class="kpi-card">
+        <svg class="kpi-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path [attr.d]="kpiIcons.wrench"></path>
+        </svg>
+        <div class="kpi-value">{{ pendingWorkOrders() }}</div>
+        <div class="kpi-label">Pending Work Orders</div>
+      </div>
+    </div>
+  }
+
+  <div class="dash-grid">
+    @for (card of cards(); track card.route) {
+      <a class="dash-card" [routerLink]="card.route">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path [attr.d]="card.icon"></path>
+        </svg>
+        <div class="name">{{ card.label }}</div>
+        <div class="desc">{{ card.description }}</div>
+      </a>
+    }
+  </div>
+</div>
