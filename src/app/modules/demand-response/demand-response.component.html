@@ -8,8 +8,8 @@
 
   @if (loading()) {
     <p class="status">Loading…</p>
-  } @else if (error()) {
-    <p class="status error">{{ error() }}</p>
+  } @else if (errorMessage()) {
+    <p class="status error">{{ errorMessage() }}</p>
   } @else {
     <!-- ========== Programs ========== -->
     <section style="margin-bottom: 28px;">
@@ -145,7 +145,22 @@
                       }
                     }
                     @if (canJoin()) {
-                      <button class="subtle small" type="button" (click)="joinEvent(e)">Join</button>
+                      @if (hasJoined(e)) {
+                        <button class="approve small join-btn joined" type="button" disabled>
+                          ✓ Joined
+                        </button>
+                      } @else if (isJoining(e)) {
+                        <button class="approve small join-btn" type="button" disabled>
+                          <span class="join-spinner" aria-hidden="true"></span>
+                          Joining…
+                        </button>
+                      } @else {
+                        <button class="approve small join-btn" type="button"
+                                [disabled]="!isActiveStatus(e)"
+                                (click)="joinEvent(e)">
+                          Join
+                        </button>
+                      }
                     }
                     @if (canSeeParticipants()) {
                       <button class="subtle small" type="button" (click)="toggleParticipations(e)">

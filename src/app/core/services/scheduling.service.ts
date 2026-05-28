@@ -3,28 +3,25 @@ import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
-  GenerationSchedule,
-  ScheduleRequest,
-  DispatchRecord,
-  DispatchRequest,
+  GenerationSchedule, ScheduleRequest, DispatchRecord, DispatchRequest,
 } from '../models/scheduling.models';
 
 @Injectable({ providedIn: 'root' })
 export class SchedulingService {
-  private readonly http = inject(HttpClient);
-  private readonly schedules = `${environment.apiUrl}/api/schedules`;
-  private readonly dispatches = `${environment.apiUrl}/api/dispatch`;
+  private http = inject(HttpClient);
+  private schedules = environment.apiUrl + '/api/schedules';
+  private dispatches = environment.apiUrl + '/api/dispatch';
 
   listSchedules(): Observable<GenerationSchedule[]> {
     return this.http.get<GenerationSchedule[]>(this.schedules);
   }
 
   getSchedule(id: number): Observable<GenerationSchedule> {
-    return this.http.get<GenerationSchedule>(`${this.schedules}/${id}`);
+    return this.http.get<GenerationSchedule>(this.schedules + '/' + id);
   }
 
   schedulesByAsset(assetId: number): Observable<GenerationSchedule[]> {
-    return this.http.get<GenerationSchedule[]>(`${this.schedules}/asset/${assetId}`);
+    return this.http.get<GenerationSchedule[]>(this.schedules + '/asset/' + assetId);
   }
 
   createSchedule(body: ScheduleRequest): Observable<GenerationSchedule> {
@@ -32,7 +29,7 @@ export class SchedulingService {
   }
 
   cancelSchedule(id: number): Observable<GenerationSchedule> {
-    return this.http.put<GenerationSchedule>(`${this.schedules}/${id}/cancel`, {});
+    return this.http.put<GenerationSchedule>(this.schedules + '/' + id + '/cancel', {});
   }
 
   listDispatches(): Observable<DispatchRecord[]> {
@@ -40,11 +37,11 @@ export class SchedulingService {
   }
 
   getDispatch(id: number): Observable<DispatchRecord> {
-    return this.http.get<DispatchRecord>(`${this.dispatches}/${id}`);
+    return this.http.get<DispatchRecord>(this.dispatches + '/' + id);
   }
 
   dispatchesBySchedule(scheduleId: number): Observable<DispatchRecord[]> {
-    return this.http.get<DispatchRecord[]>(`${this.dispatches}/schedule/${scheduleId}`);
+    return this.http.get<DispatchRecord[]>(this.dispatches + '/schedule/' + scheduleId);
   }
 
   executeDispatch(body: DispatchRequest): Observable<DispatchRecord> {

@@ -6,12 +6,10 @@ export interface Outage {
   id: number;
   affectedAssetsJSON: string;
   reportedAt: string;
-  /** Stamped server-side when status flips to RESOLVED. Used by the
-   *  Reports MTTR calculation; null while the outage is open. */
   resolvedAt?: string | null;
-  severity: OutageSeverity | string;
+  severity: string;
   reportedBy: number;
-  status: OutageStatus | string;
+  status: string;
 }
 
 export interface OutageRequest {
@@ -28,7 +26,7 @@ export interface IncidentTask {
   assignedAt: string;
   completedAt: string | null;
   evidenceURI: string;
-  status: IncidentStatus | string;
+  status: string;
 }
 
 export interface IncidentTaskRequest {

@@ -3,8 +3,8 @@
     <div class="auth-brand"><span class="bolt">⚡</span><span>EnergyGrid</span></div>
     <h1>Create an account</h1>
 
-    @if (successMsg()) {
-      <p class="form-success" style="text-align:center;">{{ successMsg() }}</p>
+    @if (successMessage()) {
+      <p class="form-success" style="text-align:center;">{{ successMessage() }}</p>
       <div class="auth-links" style="justify-content:center;">
         <a routerLink="/login">Go to Login →</a>
       </div>
@@ -39,12 +39,12 @@
           <input id="reg-password" type="password" formControlName="password" autocomplete="new-password"
                  [class.invalid]="hasError('password')">
           <div class="strength-bar" aria-hidden="true">
-            <span [style.background]="strength().score >= 1 ? strength().color : '#e5e7eb'"></span>
-            <span [style.background]="strength().score >= 2 ? strength().color : '#e5e7eb'"></span>
-            <span [style.background]="strength().score >= 3 ? strength().color : '#e5e7eb'"></span>
+            <span [style.background]="passwordStrength().score >= 1 ? passwordStrength().color : '#e5e7eb'"></span>
+            <span [style.background]="passwordStrength().score >= 2 ? passwordStrength().color : '#e5e7eb'"></span>
+            <span [style.background]="passwordStrength().score >= 3 ? passwordStrength().color : '#e5e7eb'"></span>
           </div>
-          @if (strength().label) {
-            <span class="field-info" [style.color]="strength().color">Strength: {{ strength().label }}</span>
+          @if (passwordStrength().label) {
+            <span class="field-info" [style.color]="passwordStrength().color">Strength: {{ passwordStrength().label }}</span>
           }
           @if (hasError('password')) { <span class="field-error">{{ errorOf('password') }}</span> }
         </div>
@@ -58,8 +58,8 @@
           <label for="reg-role">Role</label>
           <select id="reg-role" formControlName="role" [class.invalid]="hasError('role')">
             <option value="">Select a role</option>
-            @for (r of roles; track r.value) {
-              <option [value]="r.value">{{ r.label }}</option>
+            @for (role of roles; track role.value) {
+              <option [value]="role.value">{{ role.label }}</option>
             }
           </select>
           @if (hasError('role')) { <span class="field-error">{{ errorOf('role') }}</span> }

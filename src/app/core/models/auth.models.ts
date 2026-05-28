@@ -1,11 +1,4 @@
-export type UserRole =
-  | 'ADMIN'
-  | 'OPERATOR'
-  | 'TECHNICIAN'
-  | 'PRODUCER'
-  | 'CUSTOMER'
-  | 'AUDITOR';
-
+export type UserRole = 'ADMIN' | 'OPERATOR' | 'TECHNICIAN' | 'PRODUCER' | 'CUSTOMER' | 'AUDITOR';
 export type UserStatus = 'PENDING' | 'ACTIVE' | 'INACTIVE' | 'DELETED';
 
 export interface LoginRequest {
@@ -64,9 +57,6 @@ export interface AdminUser {
   role: UserRole;
   status: UserStatus;
   createdAt?: string;
-  /** Soft-delete marker. Backend flips status → INACTIVE when this is
-   *  true, so the user can no longer log in; the "Deleted" tab in the
-   *  admin UI filters on this flag. */
   deleted?: boolean;
 }
 
@@ -79,7 +69,5 @@ export interface AuditLogEntry {
   resourceId: number;
   details: string;
   timestamp: string;
-  /** Origin service. Populated by the federated audit fetch; older
-   *  identity-service rows default to 'identity-service'. */
   serviceName?: string;
 }

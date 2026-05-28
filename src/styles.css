@@ -785,3 +785,112 @@ table.flat tbody tr.row-pending td:first-child {
   color: var(--text-muted);
   font-weight: 600;
 }
+
+/* ---------- Sidebar toggle (hamburger) for small screens ---------- */
+.sidebar-toggle {
+  display: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  margin-right: 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid var(--glass-border);
+  color: var(--primary);
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+}
+.sidebar-toggle svg { width: 20px; height: 20px; }
+
+.sidebar-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  z-index: 40;
+}
+.sidebar-backdrop.show { display: block; }
+
+/* ---------- Responsive: tablets and below ---------- */
+@media (max-width: 1024px) {
+  .content {
+    padding: 0 18px 18px 18px;
+  }
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+  .topbar .user-info { display: none; }
+}
+
+/* ---------- Responsive: mobile ---------- */
+@media (max-width: 768px) {
+  .sidebar-toggle {
+    display: inline-flex;
+  }
+  .sidebar {
+    transform: translateX(-100%);
+    transition: transform 200ms ease;
+    width: 240px;
+  }
+  .sidebar.open {
+    transform: translateX(0);
+    box-shadow: 4px 0 20px rgba(0,0,0,0.15);
+  }
+  .content {
+    margin-left: 0;
+    padding: 0 12px 16px 12px;
+  }
+  .topbar {
+    margin: 12px 0;
+    height: auto;
+    min-height: 56px;
+    padding: 8px 12px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .topbar .page-title {
+    flex: 1;
+    font-size: 14px;
+  }
+  .page {
+    padding: 12px 0;
+  }
+  .page-header h1 { font-size: 18px; }
+  h1 { font-size: 18px; }
+
+  /* Tables become horizontally scrollable on mobile. */
+  .table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  table.flat th, table.flat td {
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+
+  .kpi-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .kpi-card { padding: 14px; }
+  .kpi-card .kpi-value { font-size: 24px; }
+
+  .inline-form { padding: 14px; }
+
+  .notif-popup { width: 92vw; max-width: 340px; right: -8px; }
+
+  .auth-card { padding: 22px 18px; max-width: 100%; }
+
+  .form-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .form-actions button { width: 100%; }
+  .btn-row { width: 100%; }
+  .btn-row button { flex: 1; }
+}
+
+/* ---------- Responsive: very small phones ---------- */
+@media (max-width: 480px) {
+  .kpi-grid { grid-template-columns: 1fr; }
+  .topbar .user-block .avatar { width: 32px; height: 32px; font-size: 12px; }
+  .bell-btn { width: 32px; height: 32px; }
+}

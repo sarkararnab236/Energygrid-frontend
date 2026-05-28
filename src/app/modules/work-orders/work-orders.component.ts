@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule, DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { forkJoin, of } from 'rxjs';
@@ -11,154 +11,112 @@ import { WorkOrder, WorkOrderRequest } from '../../core/models/workorder.models'
 import { AdminUser } from '../../core/models/auth.models';
 import { Asset, assetId, assetName, assetNameWithType, assetType } from '../../core/models/asset.models';
 import { extractErrorMessage } from '../../core/utils/error-message';
-import { can } from '../../core/utils/permissions';
 
-type Mode = 'closed' | 'add' | 'edit';
+type FormMode = 'closed' | 'add' | 'edit';
 
-/**
- * Backend reality:
- *  - PUT /api/work-orders/{id} accepts ONLY { assetId, issueDescription, dueDate }
- *    via WorkOrderRequestDTO. Status and technician are NOT in the request body.
- *  - Status:    PATCH /api/work-orders/{id}/status?status=X
- *  - Technician: PUT /api/work-orders/{id}/assign?technicianId=Y&technicianName=Z
- *
- * Technician picker source: identity-service GET /api/admin/users
- * (filtered to role=TECHNICIAN, status=ACTIVE, !deleted). The
- * workorder-service current source auto-upserts a Technician row keyed
- * by the identity-service userId, so any valid TECHNICIAN row from
- * /api/admin/users is a valid technicianId for /assign. Using a dropdown
- * instead of a free-text id input eliminates the "Technician not found
- * with id: N" class of errors entirely.
- */
 @Component({
   selector: 'app-work-orders',
   imports: [CommonModule, FormsModule, DatePipe],
   templateUrl: './work-orders.component.html',
   styleUrl: './work-orders.component.css',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class WorkOrdersComponent implements OnInit {
-  private readonly svc = inject(WorkOrderService);
-  private readonly assetSvc = inject(AssetService);
-  private readonly adminSvc = inject(AdminService);
-  private readonly tokens = inject(TokenService);
+  private workOrderService = inject(WorkOrderService);
+  private assetService = inject(AssetService);
+  private adminService = inject(AdminService);
+  private tokens = inject(TokenService);
 
-  protected readonly rows = signal<WorkOrder[]>([]);
-  protected readonly assets = signal<Asset[]>([]);
-  protected readonly assetById = signal<Map<number, Asset>>(new Map());
-  protected readonly technicians = signal<AdminUser[]>([]);
-  protected readonly technicianById = signal<Map<number, AdminUser>>(new Map());
-  protected readonly loading = signal(true);
-  protected readonly error = signal<string | null>(null);
+  rows = signal<WorkOrder[]>([]);
+  assets = signal<Asset[]>([]);
+  assetById = signal<Map<number, Asset>>(new Map());
+  technicians = signal<AdminUser[]>([]);
+  technicianById = signal<Map<number, AdminUser>>(new Map());
+  loading = signal(true);
+  errorMessage = signal<string | null>(null);
 
-  protected readonly role = computed(() => this.tokens.user()?.role ?? '');
-  protected readonly canWrite = computed(() => can('workOrder', 'create', this.role()));
+  role = computed(() => this.tokens.user()?.role || '');
+  canWrite = computed(() => this.role() === 'ADMIN');
 
-  protected readonly mode = signal<Mode>('closed');
-  protected readonly editingId = signal<number | null>(null);
-  protected readonly submitting = signal(false);
-  protected readonly formError = signal<string | null>(null);
+  mode = signal<FormMode>('closed');
+  editingId = signal<number | null>(null);
+  submitting = signal(false);
+  formError = signal<string | null>(null);
 
-  // Form state. assignedTechnicianId is the only technician field now —
-  // a single dropdown sourced from /api/admin/users replaces the
-  // previous free-text id + name pair, so users can't pick an unknown
-  // id and the cached name comes from the same row.
-  protected assetIdInput = '';
-  protected issueDescription = '';
-  protected dueDate = '';
-  protected status: string = 'OPEN';
-  protected assignedTechnicianId = '';
+  assetIdInput = '';
+  issueDescription = '';
+  dueDate = '';
+  status = 'OPEN';
+  assignedTechnicianId = '';
 
-  protected readonly aId = assetId;
-  protected readonly aName = assetName;
-  protected readonly aType = assetType;
-  protected readonly aLabel = assetNameWithType;
+  aId = assetId;
+  aName = assetName;
+  aType = assetType;
+  aLabel = assetNameWithType;
 
-  ngOnInit(): void { this.load(); }
+  ngOnInit(): void {
+    this.load();
+  }
 
   private load(): void {
     this.loading.set(true);
-    this.error.set(null);
+    this.errorMessage.set(null);
+
     forkJoin({
-      orders: this.svc.list(),
-      assets: this.assetSvc.list().pipe(catchError(() => of([] as Asset[]))),
-      users: this.adminSvc.list().pipe(catchError(() => of([] as AdminUser[]))),
+      orders: this.workOrderService.list(),
+      assets: this.assetService.list().pipe(catchError(() => of([] as Asset[]))),
+      users: this.adminService.list().pipe(catchError(() => of([] as AdminUser[]))),
     }).subscribe({
       next: ({ orders, assets, users }) => {
-        this.assets.set(assets ?? []);
-        const aMap = new Map<number, Asset>();
-        for (const a of assets ?? []) aMap.set(assetId(a), a);
-        this.assetById.set(aMap);
+        this.assets.set(assets || []);
+        this.assetById.set(this.indexAssets(assets || []));
 
-        // Technician picker — admins are intentionally not included;
-        // the dropdown only offers users who can actually be assigned
-        // field work. Soft-deleted rows are filtered out.
-        const techs = (users ?? []).filter((u) =>
-          (u.role || '').toUpperCase() === 'TECHNICIAN'
-          && (u.status || '').toUpperCase() === 'ACTIVE'
-          && !u.deleted,
-        );
+        const techs = this.pickActiveTechnicians(users || []);
         this.technicians.set(techs);
-        const tMap = new Map<number, AdminUser>();
-        for (const t of techs) tMap.set(t.userId, t);
-        this.technicianById.set(tMap);
+        this.technicianById.set(this.indexTechnicians(techs));
 
-        this.rows.set(orders ?? []);
+        this.rows.set(orders || []);
         this.loading.set(false);
       },
       error: (err) => {
-        this.error.set(extractErrorMessage(err, 'Failed to load work orders.'));
+        this.errorMessage.set(extractErrorMessage(err, 'Failed to load work orders.'));
         this.loading.set(false);
       },
     });
   }
 
-  assetLabel(idVal: number): string {
-    const a = this.assetById().get(idVal);
-    if (!a) return `Asset #${idVal}`;
-    return assetNameWithType(a);
+  private indexAssets(assets: Asset[]): Map<number, Asset> {
+    const lookup = new Map<number, Asset>();
+    for (const asset of assets) lookup.set(assetId(asset), asset);
+    return lookup;
   }
 
-  /** Resolve the "Assigned To" display.
-   *
-   *  Source precedence:
-   *    1. The work-order row's nested technician.name (set by the
-   *       backend when the technician row in workorder_db has a label).
-   *    2. The identity-service user list cross-reference by technician
-   *       id — this catches the case where workorder_db only knows the
-   *       id but identity has the actual name.
-   *    3. Any alternate flat field name the backend may surface.
-   *    4. "Unassigned" so the column reads as a real data state rather
-   *       than a broken mapping.
-   */
-  assignedDisplay(w: WorkOrder): string {
-    if (w.technician?.name && w.technician.name.trim()) return w.technician.name.trim();
+  private pickActiveTechnicians(users: AdminUser[]): AdminUser[] {
+    return users.filter((u) =>
+      (u.role || '').toUpperCase() === 'TECHNICIAN'
+      && (u.status || '').toUpperCase() === 'ACTIVE'
+      && !u.deleted,
+    );
+  }
 
-    if (w.technician?.id) {
-      const u = this.technicianById().get(w.technician.id);
-      if (u?.name) return u.name;
-      return `Technician #${w.technician.id}`;
+  private indexTechnicians(techs: AdminUser[]): Map<number, AdminUser> {
+    const lookup = new Map<number, AdminUser>();
+    for (const tech of techs) lookup.set(tech.userId, tech);
+    return lookup;
+  }
+
+  assetLabel(idValue: number): string {
+    const asset = this.assetById().get(idValue);
+    if (!asset) return 'Asset #' + idValue;
+    return assetNameWithType(asset);
+  }
+
+  assignedDisplay(order: WorkOrder): string {
+    if (order.technician?.name?.trim()) {
+      return order.technician.name.trim();
     }
-
-    const any = w as any;
-    const candidates: unknown[] = [
-      any.assignedTo,
-      any.assigned_to,
-      any.assignedUser,
-      any.assignee,
-      any.technicianName,
-      any.technician_name,
-    ];
-    for (const c of candidates) {
-      if (typeof c === 'string' && c.trim()) return c.trim();
-      if (c && typeof c === 'object') {
-        const obj = c as { name?: string; id?: number };
-        if (obj.name && obj.name.trim()) return obj.name.trim();
-        if (typeof obj.id === 'number') {
-          const u = this.technicianById().get(obj.id);
-          return u?.name ?? `Technician #${obj.id}`;
-        }
-      }
+    if (order.technician?.id) {
+      const tech = this.technicianById().get(order.technician.id);
+      return tech?.name || 'Technician #' + order.technician.id;
     }
     return 'Unassigned';
   }
@@ -168,65 +126,53 @@ export class WorkOrdersComponent implements OnInit {
     this.mode.set('add');
   }
 
-  openEdit(w: WorkOrder): void {
-    this.assetIdInput = String(w.assetId);
-    this.issueDescription = w.issueDescription ?? '';
-    // Backend DTO has @Future on dueDate, so a stale past date would
-    // fail validation the moment we PUT it back. Bump to tomorrow when
-    // that happens.
-    this.dueDate = WorkOrdersComponent.ensureFutureLocalInput(w.dueDate || '');
-    this.status = (w.status as string) || 'OPEN';
-    this.assignedTechnicianId = w.technician?.id ? String(w.technician.id) : '';
-    this.editingId.set(w.id);
+  openEdit(order: WorkOrder): void {
+    this.assetIdInput = String(order.assetId);
+    this.issueDescription = order.issueDescription || '';
+    this.dueDate = this.ensureFutureLocalInput(order.dueDate || '');
+    this.status = order.status || 'OPEN';
+    this.assignedTechnicianId = order.technician?.id ? String(order.technician.id) : '';
+    this.editingId.set(order.id);
     this.formError.set(null);
     this.mode.set('edit');
   }
 
-  private static ensureFutureLocalInput(raw: string): string {
-    const minTs = Date.now() + 60_000;
-    let d: Date | null = null;
+  private ensureFutureLocalInput(raw: string): string {
+    const oneMinuteFromNow = Date.now() + 60000;
+    let date: Date | null = null;
     if (raw) {
       const parsed = new Date(raw);
-      if (!Number.isNaN(parsed.getTime())) d = parsed;
+      if (!isNaN(parsed.getTime())) date = parsed;
     }
-    if (!d || d.getTime() <= minTs) {
-      d = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    if (!date || date.getTime() <= oneMinuteFromNow) {
+      date = new Date(Date.now() + 24 * 60 * 60 * 1000);
     }
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-         + `T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    return this.toLocalInput(date);
   }
 
-  cancel(): void { this.mode.set('closed'); }
+  private toLocalInput(date: Date): string {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate())
+      + 'T' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+  }
+
+  cancel(): void {
+    this.mode.set('closed');
+  }
 
   submit(): void {
-    const idNum = Number(this.assetIdInput);
-    const desc = this.issueDescription.trim();
-    if (!Number.isFinite(idNum) || idNum <= 0) { this.formError.set('Asset is required.'); return; }
-    if (!desc) { this.formError.set('Description is required.'); return; }
-    if (desc.length < 5) { this.formError.set('Description must be at least 5 characters.'); return; }
-    if (desc.length > 200) { this.formError.set('Description must be 200 characters or fewer.'); return; }
-    if (!this.dueDate) { this.formError.set('Due date is required.'); return; }
-    if (Date.parse(this.dueDate) <= Date.now()) {
-      this.formError.set('Due date must be in the future.');
-      return;
-    }
-
-    const body: WorkOrderRequest = {
-      assetId: idNum,
-      issueDescription: desc,
-      dueDate: this.dueDate.length === 16 ? `${this.dueDate}:00` : this.dueDate,
-    };
+    const body = this.buildValidBody();
+    if (!body) return;
 
     this.submitting.set(true);
     this.formError.set(null);
 
-    const obs = this.mode() === 'edit' && this.editingId() !== null
-      ? this.svc.update(this.editingId()!, body)
-      : this.svc.create(body);
+    const request$ = this.mode() === 'edit' && this.editingId() !== null
+      ? this.workOrderService.update(this.editingId()!, body)
+      : this.workOrderService.create(body);
 
-    obs.subscribe({
-      next: (saved) => this.afterSave(saved),
+    request$.subscribe({
+      next: (saved) => this.applyAssignmentAndStatus(saved),
       error: (err) => {
         this.formError.set(extractErrorMessage(err, 'Save failed.'));
         this.submitting.set(false);
@@ -234,74 +180,100 @@ export class WorkOrdersComponent implements OnInit {
     });
   }
 
-  private afterSave(saved: WorkOrder): void {
-    const id = saved?.id ?? this.editingId();
-    const techId = Number(this.assignedTechnicianId);
-    const wantsAssign = id !== null && Number.isFinite(techId) && techId > 0
-      && techId !== (saved?.technician?.id ?? -1);
-    const wantsStatus = id !== null && this.status
-      && this.status !== (saved?.status ?? '');
+  private buildValidBody(): WorkOrderRequest | null {
+    const assetIdNumber = Number(this.assetIdInput);
+    const description = this.issueDescription.trim();
 
-    // When we do trigger /assign, also forward the cached name so
-    // workorder-service can label its Technician row with the real
-    // identity-service name instead of a synthetic "Technician 9".
-    const techName = wantsAssign
-      ? (this.technicianById().get(techId)?.name ?? null)
-      : null;
+    if (!isFinite(assetIdNumber) || assetIdNumber <= 0) {
+      this.formError.set('Asset is required.');
+      return null;
+    }
+    if (!description) {
+      this.formError.set('Description is required.');
+      return null;
+    }
+    if (description.length < 5) {
+      this.formError.set('Description must be at least 5 characters.');
+      return null;
+    }
+    if (description.length > 200) {
+      this.formError.set('Description must be 200 characters or fewer.');
+      return null;
+    }
+    if (!this.dueDate) {
+      this.formError.set('Due date is required.');
+      return null;
+    }
+    if (Date.parse(this.dueDate) <= Date.now()) {
+      this.formError.set('Due date must be in the future.');
+      return null;
+    }
 
-    const chain = () => {
-      if (wantsAssign) {
-        this.svc.assign(id!, techId, techName).subscribe({
-          next: () => maybeStatus(),
-          error: (err) => {
-            // The work-order PUT already succeeded; only the /assign
-            // follow-up failed. Surface a single clear inline note
-            // and refresh the list. The silent-errors header on the
-            // /assign call keeps the global toast from firing, so
-            // this inline message is the only place the user sees it.
-            const backendMsg = extractErrorMessage(err, 'Technician could not be assigned.');
-            this.formError.set(
-              `Work order saved, but assignment failed: ${backendMsg}. ` +
-              `The work-order service may not have this technician registered yet.`,
-            );
-            this.submitting.set(false);
-            this.load();
-          },
-        });
-      } else {
-        maybeStatus();
-      }
+    return {
+      assetId: assetIdNumber,
+      issueDescription: description,
+      dueDate: this.dueDate.length === 16 ? this.dueDate + ':00' : this.dueDate,
     };
-
-    const maybeStatus = () => {
-      if (wantsStatus) {
-        this.svc.updateStatus(id!, this.status).subscribe({
-          next: () => this.finish(),
-          error: (err) => {
-            this.formError.set(extractErrorMessage(err, 'Status change failed (work order saved).'));
-            this.submitting.set(false);
-            this.load();
-          },
-        });
-      } else {
-        this.finish();
-      }
-    };
-
-    chain();
   }
 
-  private finish(): void {
+  private applyAssignmentAndStatus(saved: WorkOrder): void {
+    const orderId = saved?.id || this.editingId();
+    if (orderId === null) {
+      this.finishSave();
+      return;
+    }
+
+    const techId = Number(this.assignedTechnicianId);
+    const savedTechId = saved?.technician?.id || -1;
+    const shouldAssign = isFinite(techId) && techId > 0 && techId !== savedTechId;
+    const shouldChangeStatus = !!this.status && this.status !== (saved?.status || '');
+
+    if (shouldAssign) {
+      this.runAssign(orderId, techId, () => this.maybeUpdateStatus(orderId, shouldChangeStatus));
+    } else {
+      this.maybeUpdateStatus(orderId, shouldChangeStatus);
+    }
+  }
+
+  private runAssign(orderId: number, techId: number, onSuccess: () => void): void {
+    const techName = this.technicianById().get(techId)?.name || null;
+    this.workOrderService.assign(orderId, techId, techName).subscribe({
+      next: () => onSuccess(),
+      error: (err) => {
+        const message = extractErrorMessage(err, 'Technician could not be assigned.');
+        this.formError.set('Work order saved, but assignment failed: ' + message);
+        this.submitting.set(false);
+        this.load();
+      },
+    });
+  }
+
+  private maybeUpdateStatus(orderId: number, shouldChangeStatus: boolean): void {
+    if (!shouldChangeStatus) {
+      this.finishSave();
+      return;
+    }
+    this.workOrderService.updateStatus(orderId, this.status).subscribe({
+      next: () => this.finishSave(),
+      error: (err) => {
+        this.formError.set(extractErrorMessage(err, 'Status change failed (work order saved).'));
+        this.submitting.set(false);
+        this.load();
+      },
+    });
+  }
+
+  private finishSave(): void {
     this.submitting.set(false);
     this.mode.set('closed');
     this.load();
   }
 
-  delete(w: WorkOrder): void {
-    if (!confirm(`Delete work order #${w.id}?`)) return;
-    this.svc.delete(w.id).subscribe({
+  delete(order: WorkOrder): void {
+    if (!confirm('Delete work order #' + order.id + '?')) return;
+    this.workOrderService.delete(order.id).subscribe({
       next: () => this.load(),
-      error: (err) => this.error.set(extractErrorMessage(err, 'Delete failed.')),
+      error: (err) => this.errorMessage.set(extractErrorMessage(err, 'Delete failed.')),
     });
   }
 

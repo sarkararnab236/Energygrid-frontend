@@ -1,9 +1,4 @@
-export type WorkOrderStatus =
-  | 'CREATED'
-  | 'ASSIGNED'
-  | 'IN_PROGRESS'
-  | 'COMPLETED'
-  | 'CANCELLED';
+export type WorkOrderStatus = 'CREATED' | 'ASSIGNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
 
 export interface MaintenanceEvidence {
   id: number;
@@ -27,7 +22,7 @@ export interface WorkOrder {
   id: number;
   assetId: number;
   issueDescription: string;
-  status: WorkOrderStatus | string;
+  status: string;
   createdAt: string;
   dueDate: string;
   technician: Technician | null;

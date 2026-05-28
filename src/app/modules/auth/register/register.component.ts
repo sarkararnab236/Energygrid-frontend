@@ -1,41 +1,42 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { AuthService } from '../../../core/services/auth.service';
 import { UserRole } from '../../../core/models/auth.models';
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const NAME_RE = /^[A-Za-z][A-Za-z\s'.-]*$/;
-const PHONE_RE = /^\d{10,}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const NAME_PATTERN = /^[A-Za-z][A-Za-z\s'.-]*$/;
+const PHONE_PATTERN = /^\d{10,}$/;
 
-type Field = 'name' | 'username' | 'email' | 'phone' | 'password' | 'confirmPassword' | 'role';
+type FormField =
+  | 'name' | 'username' | 'email' | 'phone'
+  | 'password' | 'confirmPassword' | 'role';
 
 @Component({
   selector: 'app-register',
   imports: [CommonModule, RouterLink, ReactiveFormsModule],
   templateUrl: './register.component.html',
   styleUrl: './register.component.css',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class RegisterComponent {
-  private readonly fb = inject(FormBuilder);
-  private readonly auth = inject(AuthService);
+  private formBuilder = inject(FormBuilder);
+  private auth = inject(AuthService);
 
-  protected readonly loading = signal(false);
-  protected readonly successMsg = signal<string | null>(null);
-  protected readonly serverError = signal<string | null>(null);
-  protected readonly errors = signal<Partial<Record<Field, string>>>({});
+  loading = signal(false);
+  successMessage = signal<string | null>(null);
+  serverError = signal<string | null>(null);
+  fieldErrors = signal<Record<string, string>>({});
 
-  protected readonly roles: { value: UserRole; label: string }[] = [
-    { value: 'OPERATOR',   label: 'Operator' },
+  roles = [
+    { value: 'OPERATOR', label: 'Operator' },
     { value: 'TECHNICIAN', label: 'Technician' },
-    { value: 'PRODUCER',   label: 'Producer' },
-    { value: 'CUSTOMER',   label: 'Customer' },
-    { value: 'AUDITOR',    label: 'Auditor' },
+    { value: 'PRODUCER', label: 'Producer' },
+    { value: 'CUSTOMER', label: 'Customer' },
+    { value: 'AUDITOR', label: 'Auditor' },
   ];
 
-  protected readonly form = this.fb.nonNullable.group({
+  form = this.formBuilder.nonNullable.group({
     name: [''],
     username: [''],
     email: [''],
@@ -45,125 +46,142 @@ export class RegisterComponent {
     role: ['' as UserRole | ''],
   });
 
-  /** Password strength based on the rules required for an "8 chars +
-   *  uppercase + number" password. 0–3 conditions met. */
-  protected readonly strength = computed<{ score: number; label: string; color: string }>(() => {
-    const p = this.form.get('password')!.value || '';
-    if (!p) return { score: 0, label: '', color: '#e5e7eb' };
-    let score = 0;
-    if (p.length >= 8) score++;
-    if (/[A-Z]/.test(p)) score++;
-    if (/\d/.test(p)) score++;
-    if (score <= 1) return { score: 1, label: 'Weak',   color: '#ef4444' };
-    if (score === 2) return { score: 2, label: 'Medium', color: '#f59e0b' };
-    return { score: 3, label: 'Strong', color: '#10b981' };
-  });
+  passwordStrength = computed(() => this.scorePassword(this.form.get('password')!.value || ''));
 
-  // Re-evaluate confirmPassword when password changes.
   constructor() {
-    const fields: Field[] = ['name', 'username', 'email', 'phone', 'password', 'confirmPassword', 'role'];
-    for (const f of fields) {
-      this.form.get(f)!.valueChanges.subscribe(() => this.clearError(f));
+    this.clearErrorsWhenUserTypes();
+  }
+
+  private clearErrorsWhenUserTypes(): void {
+    const fields: FormField[] = ['name', 'username', 'email', 'phone', 'password', 'confirmPassword', 'role'];
+    for (const field of fields) {
+      this.form.get(field)!.valueChanges.subscribe(() => this.clearError(field));
     }
     this.form.get('password')!.valueChanges.subscribe(() => this.clearError('confirmPassword'));
   }
 
-  hasError(f: Field): boolean { return !!this.errors()[f]; }
-  errorOf(f: Field): string { return this.errors()[f] ?? ''; }
+  hasError(field: FormField): boolean {
+    return !!this.fieldErrors()[field];
+  }
+
+  errorOf(field: FormField): string {
+    return this.fieldErrors()[field] || '';
+  }
+
   isNonCustomer(): boolean {
-    const r = this.form.get('role')!.value;
-    return !!r && r !== 'CUSTOMER';
+    const role = this.form.get('role')!.value;
+    return !!role && role !== 'CUSTOMER';
   }
 
-  private clearError(f: Field): void {
-    if (!this.errors()[f]) return;
-    this.errors.update((e) => { const n = { ...e }; delete n[f]; return n; });
+  private clearError(field: FormField): void {
+    if (!this.fieldErrors()[field]) return;
+    this.fieldErrors.update((errors) => {
+      const next = { ...errors };
+      delete next[field];
+      return next;
+    });
   }
 
-  private validate(): boolean {
-    const v = this.form.getRawValue();
-    const next: Partial<Record<Field, string>> = {};
-
-    const name = (v.name || '').trim();
-    if (!name) next.name = 'Full name is required';
-    else if (name.length < 2) next.name = 'Name must be at least 2 characters';
-    else if (!NAME_RE.test(name)) next.name = 'Name can only contain letters and spaces';
-
-    const username = (v.username || '').trim();
-    if (!username) next.username = 'Username is required';
-    else if (username.length < 3) next.username = 'Username must be at least 3 characters';
-
-    const email = (v.email || '').trim();
-    if (!email) next.email = 'Email is required';
-    else if (!EMAIL_RE.test(email)) next.email = 'Enter a valid email address';
-
-    const phone = (v.phone || '').trim();
-    if (!phone) next.phone = 'Phone is required';
-    else if (!PHONE_RE.test(phone)) next.phone = 'Enter a valid phone number';
-
-    const password = v.password || '';
-    if (!password) next.password = 'Password is required';
-    else if (password.length < 8) next.password = 'Password must be at least 8 characters';
-    else if (!/[A-Z]/.test(password)) next.password = 'Password must contain at least one uppercase letter';
-    else if (!/\d/.test(password)) next.password = 'Password must contain at least one number';
-
-    const confirm = v.confirmPassword || '';
-    if (!confirm) next.confirmPassword = 'Please confirm your password';
-    else if (confirm !== password) next.confirmPassword = 'Passwords do not match';
-
-    if (!v.role) next.role = 'Please select a role';
-
-    this.errors.set(next);
-    return Object.keys(next).length === 0;
+  private scorePassword(password: string) {
+    if (!password) return { score: 0, label: '', color: '#e5e7eb' };
+    let score = 0;
+    if (password.length >= 8) score++;
+    if (/[A-Z]/.test(password)) score++;
+    if (/\d/.test(password)) score++;
+    if (score <= 1) return { score: 1, label: 'Weak', color: '#ef4444' };
+    if (score === 2) return { score: 2, label: 'Medium', color: '#f59e0b' };
+    return { score: 3, label: 'Strong', color: '#10b981' };
   }
 
-  private stampRegistration(userId: number | undefined | null, email: string): void {
-    try {
-      const iso = new Date().toISOString();
-      if (email) localStorage.setItem(`user_registered_${email.toLowerCase()}`, iso);
-      if (userId) localStorage.setItem(`user_registered_${userId}`, iso);
-    } catch { /* quota / private-mode — ignore */ }
-  }
-
-  protected submit(): void {
+  submit(): void {
     this.serverError.set(null);
-    this.successMsg.set(null);
+    this.successMessage.set(null);
     if (!this.validate()) return;
 
     this.loading.set(true);
-    const v = this.form.getRawValue();
-    const email = v.email.trim();
-    this.auth
-      .register({
-        name: v.name.trim(),
-        username: v.username.trim(),
-        email,
-        phone: v.phone.trim(),
-        password: v.password,
-        role: v.role as UserRole,
-      })
-      .subscribe({
-        next: (res) => {
-          // Mirror the registration moment into localStorage so the
-          // admin Users table can show "Registered At" even when the
-          // backend's createdAt comes back null (legacy rows, or
-          // builds that landed before User.@PrePersist existed).
-          // Keyed by both email and the returned userId so the
-          // Users page can resolve either way.
-          this.stampRegistration(res?.userID, email);
-          this.loading.set(false);
-          this.successMsg.set(
-            (v.role as UserRole) === 'CUSTOMER'
-              ? 'Account created! You can now log in.'
-              : 'Registration submitted. Awaiting admin approval before you can log in.',
-          );
-        },
-        error: (err) => {
-          this.loading.set(false);
-          this.serverError.set(
-            err.error?.message || err.error?.error || 'Registration failed.',
-          );
-        },
-      });
+    const values = this.form.getRawValue();
+    const email = values.email.trim();
+
+    this.auth.register({
+      name: values.name.trim(),
+      username: values.username.trim(),
+      email,
+      phone: values.phone.trim(),
+      password: values.password,
+      role: values.role as UserRole,
+    }).subscribe({
+      next: () => {
+        this.loading.set(false);
+        this.successMessage.set(this.buildSuccessMessage(values.role));
+      },
+      error: (err) => {
+        this.loading.set(false);
+        this.serverError.set(this.readError(err));
+      },
+    });
+  }
+
+  private buildSuccessMessage(role: string): string {
+    if (role === 'CUSTOMER') {
+      return 'Account created! You can now log in.';
+    }
+    return 'Registration submitted. Awaiting admin approval before you can log in.';
+  }
+
+  private readError(err: any): string {
+    return (err?.error?.message) || (err?.error?.error) || 'Registration failed.';
+  }
+
+  private validate(): boolean {
+    const values = this.form.getRawValue();
+    const errors: Record<string, string> = {};
+
+    this.validateName(values.name, errors);
+    this.validateUsername(values.username, errors);
+    this.validateEmail(values.email, errors);
+    this.validatePhone(values.phone, errors);
+    this.validatePassword(values.password, errors);
+    this.validateConfirmPassword(values.password, values.confirmPassword, errors);
+    if (!values.role) errors['role'] = 'Please select a role';
+
+    this.fieldErrors.set(errors);
+    return Object.keys(errors).length === 0;
+  }
+
+  private validateName(name: string, errors: Record<string, string>): void {
+    const value = (name || '').trim();
+    if (!value) errors['name'] = 'Full name is required';
+    else if (value.length < 2) errors['name'] = 'Name must be at least 2 characters';
+    else if (!NAME_PATTERN.test(value)) errors['name'] = 'Name can only contain letters and spaces';
+  }
+
+  private validateUsername(username: string, errors: Record<string, string>): void {
+    const value = (username || '').trim();
+    if (!value) errors['username'] = 'Username is required';
+    else if (value.length < 3) errors['username'] = 'Username must be at least 3 characters';
+  }
+
+  private validateEmail(email: string, errors: Record<string, string>): void {
+    const value = (email || '').trim();
+    if (!value) errors['email'] = 'Email is required';
+    else if (!EMAIL_PATTERN.test(value)) errors['email'] = 'Enter a valid email address';
+  }
+
+  private validatePhone(phone: string, errors: Record<string, string>): void {
+    const value = (phone || '').trim();
+    if (!value) errors['phone'] = 'Phone is required';
+    else if (!PHONE_PATTERN.test(value)) errors['phone'] = 'Enter a valid phone number';
+  }
+
+  private validatePassword(password: string, errors: Record<string, string>): void {
+    if (!password) errors['password'] = 'Password is required';
+    else if (password.length < 8) errors['password'] = 'Password must be at least 8 characters';
+    else if (!/[A-Z]/.test(password)) errors['password'] = 'Password must contain at least one uppercase letter';
+    else if (!/\d/.test(password)) errors['password'] = 'Password must contain at least one number';
+  }
+
+  private validateConfirmPassword(password: string, confirm: string, errors: Record<string, string>): void {
+    if (!confirm) errors['confirmPassword'] = 'Please confirm your password';
+    else if (confirm !== password) errors['confirmPassword'] = 'Passwords do not match';
   }
 }

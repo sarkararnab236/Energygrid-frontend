@@ -6,18 +6,17 @@
         <p class="subtitle">Your invoices from EnergyGrid.</p>
       }
     </div>
-    @if (canCreateInvoice() && mode() === 'closed') {
+    @if (canCreateInvoice() && formMode() === 'closed') {
       <button class="primary" type="button" (click)="openCreateInvoice()">Create Invoice</button>
     }
   </div>
 
   @if (loading()) {
     <p class="status">Loading…</p>
-  } @else if (error()) {
-    <p class="status error">{{ error() }}</p>
+  } @else if (loadError()) {
+    <p class="status error">{{ loadError() }}</p>
   } @else {
 
-    <!-- Customer summary row — three small counts -->
     @if (isCustomer() && rows().length > 0) {
       <p class="summary-line">
         {{ totalCount() }} total invoices ·
@@ -27,7 +26,6 @@
     }
 
     <div class="table-wrap">
-      <!-- ===== CUSTOMER view (simplified) ===== -->
       @if (isCustomer()) {
         <table class="flat">
           <thead>
@@ -40,24 +38,24 @@
             </tr>
           </thead>
           <tbody>
-            @for (inv of rows(); track inv.id) {
+            @for (invoice of rows(); track invoice.id) {
               <tr>
-                <td>{{ inv.invoiceNumber }}</td>
-                <td>{{ inv.amount | number:'1.2-2' }}</td>
-                <td><span [class]="statusPill(inv.status)">{{ inv.status | lowercase }}</span></td>
-                <td>{{ inv.dueDate ? (inv.dueDate | date:'yyyy-MM-dd') : '—' }}</td>
+                <td>{{ invoice.invoiceNumber }}</td>
+                <td>{{ invoice.amount | number:'1.2-2' }}</td>
+                <td><span [class]="statusPill(invoice.status)">{{ invoice.status | lowercase }}</span></td>
+                <td>{{ invoice.dueDate ? (invoice.dueDate | date:'yyyy-MM-dd') : '—' }}</td>
                 <td>
-                  @if (inv.status === 'PAID') {
+                  @if (isPaid(invoice)) {
                     <span style="color: var(--active); font-weight: 600;">✓ Paid</span>
-                  } @else if (payingId() === inv.id) {
+                  } @else if (payingInvoiceId() === invoice.id) {
                     <span class="muted">Processing…</span>
                   } @else {
-                    <button class="approve small" type="button" (click)="markPaid(inv)">
+                    <button class="approve small" type="button" (click)="markPaid(invoice)">
                       Mark as Paid
                     </button>
-                    @if (payRowError(); as err) {
-                      @if (err.id === inv.id) {
-                        <div style="color:#ef4444; font-size:12px; margin-top:4px;">{{ err.msg }}</div>
+                    @if (payRowError(); as error) {
+                      @if (error.id === invoice.id) {
+                        <div style="color:#ef4444; font-size:12px; margin-top:4px;">{{ error.message }}</div>
                       }
                     }
                   }
@@ -69,7 +67,6 @@
           </tbody>
         </table>
       } @else {
-        <!-- ===== ADMIN / AUDITOR view (unchanged) ===== -->
         <table class="flat">
           <thead>
             <tr>
@@ -80,23 +77,23 @@
               <th>Status</th>
               <th>Due Date</th>
               <th>Payment Method</th>
-              @if (canMutateInvoice()) { <th aria-label="Row actions"></th> }
+              @if (canEditInvoice()) { <th aria-label="Row actions"></th> }
             </tr>
           </thead>
           <tbody>
-            @for (inv of rows(); track inv.id) {
+            @for (invoice of rows(); track invoice.id) {
               <tr>
-                <td>{{ inv.id }}</td>
-                <td>{{ inv.invoiceNumber }}</td>
-                <td>{{ inv.customerId }}</td>
-                <td>{{ inv.amount | number:'1.2-2' }}</td>
-                <td>{{ inv.status }}</td>
-                <td>{{ inv.dueDate ? (inv.dueDate | date:'yyyy-MM-dd') : '—' }}</td>
-                <td>{{ paymentMethodFor(inv) }}</td>
-                @if (canMutateInvoice()) {
+                <td>{{ invoice.id }}</td>
+                <td>{{ invoice.invoiceNumber }}</td>
+                <td>{{ invoice.customerId }}</td>
+                <td>{{ invoice.amount | number:'1.2-2' }}</td>
+                <td>{{ invoice.status }}</td>
+                <td>{{ invoice.dueDate ? (invoice.dueDate | date:'yyyy-MM-dd') : '—' }}</td>
+                <td>{{ paymentMethodFor(invoice) }}</td>
+                @if (canEditInvoice()) {
                   <td class="row-icons">
                     <button class="icon-btn" type="button" aria-label="Edit invoice" title="Edit"
-                            (click)="openEditInvoice(inv)">
+                            (click)="openEditInvoice(invoice)">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
@@ -107,17 +104,16 @@
                 }
               </tr>
             } @empty {
-              <tr><td [attr.colspan]="canMutateInvoice() ? 8 : 7"><span class="muted">No invoices.</span></td></tr>
+              <tr><td [attr.colspan]="canEditInvoice() ? 8 : 7"><span class="muted">No invoices.</span></td></tr>
             }
           </tbody>
         </table>
       }
     </div>
 
-    <!-- Create / Edit Invoice form: ADMIN only -->
-    @if (!isCustomer() && mode() !== 'closed') {
+    @if (!isCustomer() && formMode() !== 'closed') {
       <form class="inline-form" (ngSubmit)="submitInvoice()">
-        <h2>{{ mode() === 'edit' ? 'Edit Invoice' : 'Create Invoice' }}</h2>
+        <h2>{{ formMode() === 'edit' ? 'Edit Invoice' : 'Create Invoice' }}</h2>
         <div class="form-grid">
           <div>
             <label for="inv-cust">Customer ID</label>
@@ -159,17 +155,16 @@
             </select>
           </div>
         </div>
-        @if (invFormError()) { <p class="form-error">{{ invFormError() }}</p> }
+        @if (invoiceFormError()) { <p class="form-error">{{ invoiceFormError() }}</p> }
         <div class="form-actions">
-          <button class="subtle" type="button" (click)="cancelInvoiceForm()">Cancel</button>
-          <button class="primary" type="submit" [disabled]="invSubmitting()">
-            {{ invSubmitting() ? 'Saving…' : 'Save' }}
+          <button class="subtle" type="button" (click)="closeInvoiceForm()">Cancel</button>
+          <button class="primary" type="submit" [disabled]="invoiceSubmitting()">
+            {{ invoiceSubmitting() ? 'Saving…' : 'Save' }}
           </button>
         </div>
       </form>
     }
 
-    <!-- Record Payment section: ADMIN only (customers use Mark as Paid per row) -->
     @if (!isCustomer() && canRecordPayment()) {
       <form class="inline-form" (ngSubmit)="submitPayment()">
         <h2>Record Payment</h2>
@@ -179,8 +174,8 @@
             @if (rows().length > 0) {
               <select id="pay-invoice" name="invoiceId" [(ngModel)]="payInvoiceId" required>
                 <option value="">Select an invoice</option>
-                @for (inv of rows(); track inv.id) {
-                  <option [value]="inv.id">#{{ inv.id }} — {{ inv.invoiceNumber }} ({{ inv.status }})</option>
+                @for (invoice of rows(); track invoice.id) {
+                  <option [value]="invoice.id">#{{ invoice.id }} — {{ invoice.invoiceNumber }} ({{ invoice.status }})</option>
                 }
               </select>
             } @else {
@@ -201,11 +196,11 @@
             </select>
           </div>
         </div>
-        @if (payFormError()) { <p class="form-error">{{ payFormError() }}</p> }
-        @if (payFormSuccess()) { <p class="form-success">{{ payFormSuccess() }}</p> }
+        @if (paymentFormError()) { <p class="form-error">{{ paymentFormError() }}</p> }
+        @if (paymentFormSuccess()) { <p class="form-success">{{ paymentFormSuccess() }}</p> }
         <div class="form-actions">
-          <button class="primary" type="submit" [disabled]="paySubmitting()">
-            {{ paySubmitting() ? 'Recording…' : 'Record Payment' }}
+          <button class="primary" type="submit" [disabled]="paymentSubmitting()">
+            {{ paymentSubmitting() ? 'Recording…' : 'Record Payment' }}
           </button>
         </div>
       </form>

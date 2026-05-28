@@ -2,20 +2,20 @@
   <h1>Profile</h1>
   @if (loading()) {
     <p class="status">Loading…</p>
-  } @else if (error()) {
-    <p class="status error">{{ error() }}</p>
-  } @else if (profile(); as p) {
+  } @else if (errorMessage()) {
+    <p class="status error">{{ errorMessage() }}</p>
+  } @else if (profile(); as user) {
     <div class="card profile-card">
-      <div class="profile-row"><span class="label">Name</span><span>{{ p.name }}</span></div>
-      <div class="profile-row"><span class="label">Username</span><span>{{ p.username }}</span></div>
-      <div class="profile-row"><span class="label">Email</span><span>{{ p.email || '—' }}</span></div>
-      @if (p.phone) {
-        <div class="profile-row"><span class="label">Phone</span><span>{{ p.phone }}</span></div>
+      <div class="profile-row"><span class="label">Name</span><span>{{ user.name }}</span></div>
+      <div class="profile-row"><span class="label">Username</span><span>{{ user.username }}</span></div>
+      <div class="profile-row"><span class="label">Email</span><span>{{ user.email || '—' }}</span></div>
+      @if (user.phone) {
+        <div class="profile-row"><span class="label">Phone</span><span>{{ user.phone }}</span></div>
       }
-      <div class="profile-row"><span class="label">Role</span><span>{{ p.role }}</span></div>
-      <div class="profile-row"><span class="label">Status</span><span>{{ p.status }}</span></div>
-      @if (p.createdAt) {
-        <div class="profile-row"><span class="label">Registered</span><span>{{ p.createdAt | date:'yyyy-MM-dd HH:mm' }}</span></div>
+      <div class="profile-row"><span class="label">Role</span><span>{{ user.role }}</span></div>
+      <div class="profile-row"><span class="label">Status</span><span>{{ user.status }}</span></div>
+      @if (user.createdAt) {
+        <div class="profile-row"><span class="label">Registered</span><span>{{ user.createdAt | date:'yyyy-MM-dd HH:mm' }}</span></div>
       }
     </div>
   }

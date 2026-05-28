@@ -3,17 +3,14 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
-  Outage,
-  OutageRequest,
-  IncidentTask,
-  IncidentTaskRequest,
+  Outage, OutageRequest, IncidentTask, IncidentTaskRequest,
 } from '../models/outage.models';
 
 @Injectable({ providedIn: 'root' })
 export class OutageService {
-  private readonly http = inject(HttpClient);
-  private readonly outages = `${environment.apiUrl}/api/outages`;
-  private readonly incidents = `${environment.apiUrl}/api/incident-tasks`;
+  private http = inject(HttpClient);
+  private outages = environment.apiUrl + '/api/outages';
+  private incidents = environment.apiUrl + '/api/incident-tasks';
 
   listOutages(): Observable<Outage[]> {
     return this.http.get<Outage[]>(this.outages);
@@ -24,16 +21,15 @@ export class OutageService {
   }
 
   getOutage(id: number): Observable<Outage> {
-    return this.http.get<Outage>(`${this.outages}/${id}`);
+    return this.http.get<Outage>(this.outages + '/' + id);
   }
 
-  /** Partial update: any subset of { status, severity, notes }. */
-  patchOutage(id: number, body: Record<string, unknown>): Observable<Outage> {
-    return this.http.patch<Outage>(`${this.outages}/${id}`, body);
+  patchOutage(id: number, body: any): Observable<Outage> {
+    return this.http.patch<Outage>(this.outages + '/' + id, body);
   }
 
-  deleteOutage(id: number): Observable<{ deleted: number }> {
-    return this.http.delete<{ deleted: number }>(`${this.outages}/${id}`);
+  deleteOutage(id: number): Observable<any> {
+    return this.http.delete<any>(this.outages + '/' + id);
   }
 
   listIncidents(): Observable<IncidentTask[]> {
@@ -41,7 +37,7 @@ export class OutageService {
   }
 
   getIncident(id: number): Observable<IncidentTask> {
-    return this.http.get<IncidentTask>(`${this.incidents}/${id}`);
+    return this.http.get<IncidentTask>(this.incidents + '/' + id);
   }
 
   createIncident(body: IncidentTaskRequest): Observable<IncidentTask> {
@@ -50,11 +46,11 @@ export class OutageService {
 
   updateIncidentStatus(id: number, status: string): Observable<IncidentTask> {
     const params = new HttpParams().set('status', status);
-    return this.http.put<IncidentTask>(`${this.incidents}/${id}/status`, null, { params });
+    return this.http.put<IncidentTask>(this.incidents + '/' + id + '/status', null, { params });
   }
 
   updateIncidentEvidence(id: number, evidenceURI: string): Observable<IncidentTask> {
     const params = new HttpParams().set('evidenceURI', evidenceURI);
-    return this.http.put<IncidentTask>(`${this.incidents}/${id}/evidence`, null, { params });
+    return this.http.put<IncidentTask>(this.incidents + '/' + id + '/evidence', null, { params });
   }
 }

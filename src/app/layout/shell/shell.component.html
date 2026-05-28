@@ -1,5 +1,5 @@
 <div class="shell">
-  <aside class="sidebar">
+  <aside class="sidebar" [class.open]="sidebarOpen()">
     <div class="brand">
       <span class="bolt" aria-hidden="true">⚡</span>
       <span>EnergyGrid</span>
@@ -18,8 +18,16 @@
     </nav>
   </aside>
 
+  <div class="sidebar-backdrop" [class.show]="sidebarOpen()" (click)="sidebarOpen.set(false)"></div>
+
   <div class="content">
     <header class="topbar">
+      <button class="sidebar-toggle" type="button" aria-label="Toggle menu" (click)="toggleSidebar($event)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 6h18M3 12h18M3 18h18"></path>
+        </svg>
+      </button>
       <div class="page-title">{{ pageTitle() }}</div>
       @if (user(); as u) {
         <div style="display:flex; align-items:center; gap:14px;">

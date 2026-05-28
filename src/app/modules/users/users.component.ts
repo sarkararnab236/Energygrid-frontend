@@ -1,216 +1,242 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { AdminService } from '../../core/services/admin.service';
 import { AdminUser } from '../../core/models/auth.models';
 import { extractErrorMessage } from '../../core/utils/error-message';
 
 interface UserRow extends AdminUser {
-  msg?: { text: string; tone: 'success' | 'error' };
+  rowMessage?: { text: string; tone: 'success' | 'error' };
   busy?: boolean;
 }
 
-/**
- * Admin Users page.
- *
- * Registration behaviour the admin should know about:
- *  - Backend's `@PrePersist` auto-activates CUSTOMER users on registration.
- *    They never appear in the pending list and need no approval action.
- *  - Every other role (OPERATOR, TECHNICIAN, PRODUCER, AUDITOR, ADMIN)
- *    starts with status=PENDING and is blocked from logging in until
- *    an admin approves them here.
- *
- * Backend mapping for the action buttons:
- *  - Approve   → PUT  /api/admin/users/{id}/approve  (PENDING → ACTIVE)
- *  - Reject    → DELETE /api/admin/users/{id}        (soft-delete; never logs in)
- *  - Deactivate→ DELETE /api/admin/users/{id}        (soft-delete an active user)
- *  - Restore   → PUT  /api/admin/users/{id}/restore  (undo soft-delete)
- *
- * There is no PATCH /users/{id} endpoint for arbitrary status changes —
- * those four explicit actions are the entire mutation surface.
- */
 @Component({
   selector: 'app-users',
-  imports: [CommonModule],
+  imports: [CommonModule, FormsModule],
   templateUrl: './users.component.html',
   styleUrl: './users.component.css',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class UsersComponent implements OnInit {
-  private readonly svc = inject(AdminService);
+  private adminService = inject(AdminService);
 
-  protected readonly rows = signal<UserRow[]>([]);
-  protected readonly loading = signal(true);
-  protected readonly error = signal<string | null>(null);
+  rows = signal<UserRow[]>([]);
+  loading = signal(true);
+  loadError = signal<string | null>(null);
 
-  protected readonly totalCount = computed(() => this.rows().length);
-  protected readonly pendingCount = computed(() =>
-    this.rows().filter((u) => (u.status ?? '').toUpperCase() === 'PENDING' && !u.deleted).length,
+  searchId = '';
+  searchedUser = signal<UserRow | null>(null);
+  searchError = signal<string | null>(null);
+  searching = signal(false);
+
+  totalCount = computed(() => this.rows().length);
+  pendingCount = computed(() =>
+    this.rows().filter((u) => this.isPending(u)).length,
   );
 
-  ngOnInit(): void { this.load(); }
+  ngOnInit(): void {
+    this.loadUsers();
+  }
 
-  private load(): void {
+  private loadUsers(): void {
     this.loading.set(true);
-    this.error.set(null);
-    this.svc.list().subscribe({
-      next: (rows) => {
-        this.rows.set((rows ?? []).map((u) => ({ ...u })));
+    this.loadError.set(null);
+    this.adminService.list().subscribe({
+      next: (users) => {
+        this.rows.set((users || []).map((u) => ({ ...u })));
         this.loading.set(false);
       },
       error: (err) => {
-        this.error.set(extractErrorMessage(err, 'Failed to load users.'));
+        this.loadError.set(extractErrorMessage(err, 'Failed to load users.'));
         this.loading.set(false);
       },
     });
   }
 
-  protected isPending(u: UserRow): boolean {
-    return (u.status ?? '').toUpperCase() === 'PENDING' && !u.deleted;
-  }
-  protected isActive(u: UserRow): boolean {
-    return (u.status ?? '').toUpperCase() === 'ACTIVE' && !u.deleted;
-  }
-  protected isCustomer(u: UserRow): boolean {
-    return (u.role ?? '').toUpperCase() === 'CUSTOMER';
-  }
-  /**
-   * Resolve and format the "Registered At" cell.
-   *
-   *   Source order:
-   *     1. API timestamp on the row. Tolerated shapes — ISO string,
-   *        Jackson LocalDateTime array, epoch ms. Tolerated keys —
-   *        createdAt | created_at | registered_at | registeredAt |
-   *        created | joinedAt | joined_at.
-   *     2. localStorage mirror written at registration time
-   *        (`user_registered_{userId}` first, then
-   *        `user_registered_{lowercased email}`). Covers legacy users
-   *        whose row predates the backend's @PrePersist hook and any
-   *        future case where the API field comes back null.
-   *
-   *   Output format: "YYYY-MM-DD  HH:mm" (two spaces between) —
-   *   matches the Outages page formatter for app-wide consistency.
-   */
-  protected formatRegistered(u: UserRow): string {
-    const d = UsersComponent.parseApi(u) ?? this.readLocalStamp(u);
-    if (!d || Number.isNaN(d.getTime())) return '—';
-    const date = d.toLocaleDateString('en-CA');
-    const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-    return `${date}  ${time}`;
-  }
+  searchById(): void {
+    this.searchError.set(null);
+    this.searchedUser.set(null);
 
-  private static parseApi(u: UserRow): Date | null {
-    const any = u as any;
-    const raw = u.createdAt
-      ?? any.created_at
-      ?? any.registered_at
-      ?? any.registeredAt
-      ?? any.created
-      ?? any.joinedAt
-      ?? any.joined_at
-      ?? null;
-    if (raw == null || raw === '') return null;
-    if (Array.isArray(raw)) {
-      const [y, mo = 1, da = 1, h = 0, mi = 0, s = 0] = raw as number[];
-      return new Date(y, (mo as number) - 1, da, h, mi, s);
+    const idNumber = Number(this.searchId);
+    if (!this.searchId || isNaN(idNumber) || idNumber <= 0) {
+      this.searchError.set('Please enter a valid User ID (a positive number).');
+      return;
     }
-    if (typeof raw === 'number') return new Date(raw);
-    const d = new Date(raw);
-    return Number.isNaN(d.getTime()) ? null : d;
+
+    this.searching.set(true);
+    this.adminService.get(idNumber).subscribe({
+      next: (user) => {
+        this.searchedUser.set({ ...user });
+        this.searching.set(false);
+      },
+      error: (err) => {
+        this.searchError.set(extractErrorMessage(err, 'User not found.'));
+        this.searching.set(false);
+      },
+    });
   }
 
-  private readLocalStamp(u: UserRow): Date | null {
-    try {
-      const byId = u.userId ? localStorage.getItem(`user_registered_${u.userId}`) : null;
-      const byEmail = u.email
-        ? localStorage.getItem(`user_registered_${u.email.toLowerCase()}`)
-        : null;
-      const raw = byId || byEmail;
-      if (!raw) return null;
-      const d = new Date(raw);
-      return Number.isNaN(d.getTime()) ? null : d;
-    } catch { return null; }
+  clearSearch(): void {
+    this.searchId = '';
+    this.searchedUser.set(null);
+    this.searchError.set(null);
   }
 
-  protected pillClass(u: UserRow): string {
-    if (u.deleted) return 'pill deleted';
-    switch ((u.status ?? '').toUpperCase()) {
-      case 'ACTIVE':   return 'pill active';
-      case 'PENDING':  return 'pill pending';
-      case 'INACTIVE': return 'pill inactive';
-      default:         return 'pill muted-pill';
-    }
-  }
-  protected pillLabel(u: UserRow): string {
-    if (u.deleted) return 'deleted';
-    return (u.status ?? '').toLowerCase() || 'unknown';
+  isPending(user: UserRow): boolean {
+    return this.statusOf(user) === 'PENDING' && !user.deleted;
   }
 
-  approve(u: UserRow): void {
-    this.run(u, this.svc.approve(u.userId), 'User approved', (row) => {
+  isActive(user: UserRow): boolean {
+    return this.statusOf(user) === 'ACTIVE' && !user.deleted;
+  }
+
+  isCustomer(user: UserRow): boolean {
+    return (user.role || '').toUpperCase() === 'CUSTOMER';
+  }
+
+  private statusOf(user: UserRow): string {
+    return (user.status || '').toUpperCase();
+  }
+
+  pillClass(user: UserRow): string {
+    if (user.deleted) return 'pill deleted';
+    const status = this.statusOf(user);
+    if (status === 'ACTIVE') return 'pill active';
+    if (status === 'PENDING') return 'pill pending';
+    if (status === 'INACTIVE') return 'pill inactive';
+    return 'pill muted-pill';
+  }
+
+  pillLabel(user: UserRow): string {
+    if (user.deleted) return 'deleted';
+    return (user.status || '').toLowerCase() || 'unknown';
+  }
+
+  formatRegistered(user: UserRow): string {
+    const date = this.parseRegisteredDate(user);
+    if (!date || isNaN(date.getTime())) return '—';
+    const datePart = date.toLocaleDateString('en-CA');
+    const timePart = date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    return datePart + '  ' + timePart;
+  }
+
+  private parseRegisteredDate(user: UserRow): Date | null {
+    const raw = user.createdAt;
+    if (!raw) return null;
+    const date = new Date(raw);
+    return isNaN(date.getTime()) ? null : date;
+  }
+
+  approve(user: UserRow): void {
+    this.runAction(user, this.adminService.approve(user.userId), 'User approved', (row) => {
       row.status = 'ACTIVE';
       row.deleted = false;
     });
   }
 
-  reject(u: UserRow): void {
-    // Reject == soft-delete. The user stays in the list (marked as
-    // deleted) so the admin can restore them if it was a mistake.
-    this.run(u, this.svc.softDelete(u.userId), 'User rejected', (row) => {
+  reject(user: UserRow): void {
+    this.runAction(user, this.adminService.softDelete(user.userId), 'User rejected', (row) => {
       row.status = 'INACTIVE';
       row.deleted = true;
     });
   }
 
-  deactivate(u: UserRow): void {
-    this.run(u, this.svc.softDelete(u.userId), 'User deactivated', (row) => {
+  deactivate(user: UserRow): void {
+    this.runAction(user, this.adminService.softDelete(user.userId), 'User deactivated', (row) => {
       row.status = 'INACTIVE';
       row.deleted = true;
     });
   }
 
-  restore(u: UserRow): void {
-    this.run(u, this.svc.restore(u.userId), 'User restored', (row) => {
+  restore(user: UserRow): void {
+    this.runAction(user, this.adminService.restore(user.userId), 'User restored', (row) => {
       row.deleted = false;
-      // Backend restores to ACTIVE on the happy path.
       row.status = 'ACTIVE';
     });
   }
 
-  private run(
-    u: UserRow,
-    call: ReturnType<AdminService['approve']>,
-    successMsg: string,
-    mutate: (row: UserRow) => void,
+  private runAction(
+    user: UserRow,
+    apiCall: any,
+    successMessage: string,
+    applyChange: (row: UserRow) => void,
   ): void {
-    if (u.busy) return;
-    this.rows.update((list) => list.map((r) =>
-      r.userId === u.userId ? { ...r, busy: true, msg: undefined } : r
-    ));
-    call.subscribe({
+    if (user.busy) return;
+
+    this.markRowBusy(user.userId);
+
+    apiCall.subscribe({
       next: () => {
-        this.rows.update((list) => list.map((r) => {
-          if (r.userId !== u.userId) return r;
-          const next = { ...r };
-          mutate(next);
-          next.busy = false;
-          next.msg = { text: `✓ ${successMsg}`, tone: 'success' };
-          return next;
-        }));
-        setTimeout(() => this.clearMsg(u.userId), 3000);
+        this.applySuccess(user.userId, successMessage, applyChange);
+        setTimeout(() => this.clearRowMessage(user.userId), 3000);
       },
-      error: (err) => {
+      error: (err: any) => {
         const text = extractErrorMessage(err, 'Action failed.');
-        this.rows.update((list) => list.map((r) =>
-          r.userId === u.userId ? { ...r, busy: false, msg: { text, tone: 'error' as const } } : r
-        ));
-        setTimeout(() => this.clearMsg(u.userId), 5000);
+        this.applyError(user.userId, text);
+        setTimeout(() => this.clearRowMessage(user.userId), 5000);
       },
     });
   }
 
-  private clearMsg(userId: number): void {
-    this.rows.update((list) => list.map((r) =>
-      r.userId === userId ? { ...r, msg: undefined } : r
-    ));
+  private markRowBusy(userId: number): void {
+    this.rows.update((list) =>
+      list.map((row) =>
+        row.userId === userId ? { ...row, busy: true, rowMessage: undefined } : row,
+      ),
+    );
+    const searched = this.searchedUser();
+    if (searched && searched.userId === userId) {
+      this.searchedUser.set({ ...searched, busy: true, rowMessage: undefined });
+    }
+  }
+
+  private applySuccess(
+    userId: number,
+    message: string,
+    applyChange: (row: UserRow) => void,
+  ): void {
+    this.rows.update((list) =>
+      list.map((row) => {
+        if (row.userId !== userId) return row;
+        const next = { ...row };
+        applyChange(next);
+        next.busy = false;
+        next.rowMessage = { text: '✓ ' + message, tone: 'success' };
+        return next;
+      }),
+    );
+    const searched = this.searchedUser();
+    if (searched && searched.userId === userId) {
+      const next = { ...searched };
+      applyChange(next);
+      next.busy = false;
+      next.rowMessage = { text: '✓ ' + message, tone: 'success' };
+      this.searchedUser.set(next);
+    }
+  }
+
+  private applyError(userId: number, text: string): void {
+    this.rows.update((list) =>
+      list.map((row) =>
+        row.userId === userId
+          ? { ...row, busy: false, rowMessage: { text, tone: 'error' } }
+          : row,
+      ),
+    );
+    const searched = this.searchedUser();
+    if (searched && searched.userId === userId) {
+      this.searchedUser.set({ ...searched, busy: false, rowMessage: { text, tone: 'error' } });
+    }
+  }
+
+  private clearRowMessage(userId: number): void {
+    this.rows.update((list) =>
+      list.map((row) =>
+        row.userId === userId ? { ...row, rowMessage: undefined } : row,
+      ),
+    );
+    const searched = this.searchedUser();
+    if (searched && searched.userId === userId) {
+      this.searchedUser.set({ ...searched, rowMessage: undefined });
+    }
   }
 }

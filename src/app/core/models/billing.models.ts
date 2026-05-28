@@ -1,6 +1,5 @@
 export type InvoiceStatus = 'DRAFT' | 'SENT' | 'PAID' | 'PARTIAL' | 'OVERDUE' | 'CANCELLED';
 export type PaymentStatus = 'SUCCESS' | 'FAILED' | 'PENDING';
-export type BillingStatus = 'PENDING' | 'PAID' | 'OVERDUE' | 'CANCELLED';
 
 export interface LineItem {
   id?: number;
@@ -19,7 +18,7 @@ export interface Invoice {
   subtotal: number;
   tax: number;
   amount: number;
-  status: InvoiceStatus | string;
+  status: string;
   dueDate?: string | null;
   paidAt?: string | null;
   createdAt: string;
@@ -39,7 +38,6 @@ export interface InvoiceRequest {
   dueDate?: string;
   taxRate?: number;
   lineItems?: InvoiceLineItemRequest[];
-  /** Legacy fallback. */
   energyUsed?: number;
   unitPrice?: number;
 }
@@ -52,7 +50,7 @@ export interface Payment {
   paymentMethod: string;
   transactionId?: string;
   paymentDate: string;
-  status: PaymentStatus | string;
+  status: string;
 }
 
 export interface PaymentRequest {
@@ -61,18 +59,3 @@ export interface PaymentRequest {
   paymentMethod: string;
 }
 
-export interface Billing {
-  id: number;
-  customerId: number;
-  amount: number;
-  dueDate: string;
-  generatedAt: string;
-  status: BillingStatus | string;
-  billUri: string;
-}
-
-export interface BillingRequest {
-  customerId: number;
-  amount: number;
-  dueDate: string;
-}

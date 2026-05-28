@@ -2,16 +2,16 @@
   <div class="page-header">
     <h1>Notifications</h1>
     @if (hasUnread()) {
-      <button class="primary" type="button" [disabled]="busyAll()" (click)="markAllRead()">
-        {{ busyAll() ? 'Marking…' : 'Mark All Read' }}
+      <button class="primary" type="button" [disabled]="markingAll()" (click)="markAllRead()">
+        {{ markingAll() ? 'Marking…' : 'Mark All Read' }}
       </button>
     }
   </div>
 
   @if (loading()) {
     <p class="status">Loading…</p>
-  } @else if (error()) {
-    <p class="status error">{{ error() }}</p>
+  } @else if (errorMessage()) {
+    <p class="status error">{{ errorMessage() }}</p>
   } @else {
     <div class="table-wrap">
       <table class="flat">
@@ -28,18 +28,18 @@
           </tr>
         </thead>
         <tbody>
-          @for (n of rows(); track n.id) {
+          @for (notification of rows(); track notification.id) {
             <tr>
-              <td>{{ n.id }}</td>
-              <td><span [class]="severityPill(n.severity)">{{ (n.severity || '—') | lowercase }}</span></td>
-              <td>{{ n.category }}</td>
-              <td>{{ n.message }}</td>
-              <td>{{ n.relatedEntityType || '—' }} #{{ n.entityId }}</td>
-              <td>{{ n.status }}</td>
-              <td>{{ n.createdAt | date:'yyyy-MM-dd HH:mm' }}</td>
+              <td>{{ notification.id }}</td>
+              <td><span [class]="severityPill(notification.severity)">{{ (notification.severity || '—') | lowercase }}</span></td>
+              <td>{{ notification.category }}</td>
+              <td>{{ notification.message }}</td>
+              <td>{{ notification.relatedEntityType || '—' }} #{{ notification.entityId }}</td>
+              <td>{{ notification.status }}</td>
+              <td>{{ notification.createdAt | date:'yyyy-MM-dd HH:mm' }}</td>
               <td>
-                @if (n.status === 'UNREAD') {
-                  <button class="subtle small" type="button" (click)="markRead(n)">Dismiss</button>
+                @if (notification.status === 'UNREAD') {
+                  <button class="subtle small" type="button" (click)="markRead(notification)">Dismiss</button>
                 } @else {
                   <span class="muted">read</span>
                 }

@@ -24,8 +24,8 @@
         <input id="rep-to" name="to" type="date" [(ngModel)]="to">
       </div>
     </div>
-    @if (error()) { <p class="form-error">{{ error() }}</p> }
-    @if (ok()) { <p class="form-success">{{ ok() }}</p> }
+    @if (errorMessage()) { <p class="form-error">{{ errorMessage() }}</p> }
+    @if (successMessage()) { <p class="form-success">{{ successMessage() }}</p> }
     <div class="form-actions">
       <button class="primary" type="submit" [disabled]="downloading()">
         {{ downloading() ? 'Preparing…' : 'Download CSV' }}

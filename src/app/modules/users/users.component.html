@@ -6,10 +6,78 @@
     </div>
   </div>
 
-  @if (loading()) {
+  <div class="search-bar" style="margin: 12px 0; display: flex; gap: 8px; align-items: center;">
+    <input
+      type="number"
+      placeholder="Enter User ID"
+      [(ngModel)]="searchId"
+      (keyup.enter)="searchById()"
+      style="padding: 6px 10px;"
+    />
+    <button type="button" (click)="searchById()" [disabled]="searching()">
+      {{ searching() ? 'Searching…' : 'Search' }}
+    </button>
+    <button type="button" (click)="clearSearch()">Clear</button>
+  </div>
+
+  @if (searchError()) {
+    <p class="status error">{{ searchError() }}</p>
+  }
+
+  @if (searchedUser(); as user) {
+    <h3 style="margin-top: 16px;">Search Result</h3>
+    <div class="table-wrap">
+      <table class="flat">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Full Name</th>
+            <th>Email</th>
+            <th>Role</th>
+            <th>Status</th>
+            <th>Registered At</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr [class.row-pending]="isPending(user)">
+            <td>{{ user.userId }}</td>
+            <td>{{ user.name }}</td>
+            <td>{{ user.email }}</td>
+            <td>{{ user.role }}</td>
+            <td><span [class]="pillClass(user)">{{ pillLabel(user) }}</span></td>
+            <td>{{ formatRegistered(user) }}</td>
+            <td>
+              <div class="btn-row">
+                @if (user.deleted) {
+                  <button class="approve small" type="button" [disabled]="user.busy" (click)="restore(user)">Restore</button>
+                } @else if (isCustomer(user)) {
+                  <span class="muted">Auto-approved</span>
+                } @else if (isPending(user)) {
+                  <button class="approve small" type="button" [disabled]="user.busy" (click)="approve(user)">Approve</button>
+                  <button class="danger small" type="button" [disabled]="user.busy" (click)="reject(user)">Reject</button>
+                } @else if (isActive(user)) {
+                  <button class="subtle small" type="button" [disabled]="user.busy" (click)="deactivate(user)">Deactivate</button>
+                } @else {
+                  <button class="approve small" type="button" [disabled]="user.busy" (click)="approve(user)">Approve</button>
+                }
+                @if (user.rowMessage) {
+                  <span class="row-msg"
+                        [class.success]="user.rowMessage.tone === 'success'"
+                        [class.error]="user.rowMessage.tone === 'error'">
+                    {{ user.rowMessage.text }}
+                  </span>
+                }
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  } @else if (loading()) {
     <p class="status">Loading…</p>
-  } @else if (error()) {
-    <p class="status error">{{ error() }}</p>
+  } @else if (loadError()) {
+    <p class="status error">{{ loadError() }}</p>
   } @else {
     <div class="summary-line">
       {{ totalCount() }} total users · <span class="accent-pending">{{ pendingCount() }} pending approval</span>
@@ -29,31 +97,33 @@
           </tr>
         </thead>
         <tbody>
-          @for (u of rows(); track u.userId) {
-            <tr [class.row-pending]="isPending(u)">
-              <td>{{ u.userId }}</td>
-              <td>{{ u.name }}</td>
-              <td>{{ u.email }}</td>
-              <td>{{ u.role }}</td>
-              <td><span [class]="pillClass(u)">{{ pillLabel(u) }}</span></td>
-              <td>{{ formatRegistered(u) }}</td>
+          @for (user of rows(); track user.userId) {
+            <tr [class.row-pending]="isPending(user)">
+              <td>{{ user.userId }}</td>
+              <td>{{ user.name }}</td>
+              <td>{{ user.email }}</td>
+              <td>{{ user.role }}</td>
+              <td><span [class]="pillClass(user)">{{ pillLabel(user) }}</span></td>
+              <td>{{ formatRegistered(user) }}</td>
               <td>
                 <div class="btn-row">
-                  @if (u.deleted) {
-                    <button class="approve small" type="button" [disabled]="u.busy" (click)="restore(u)">Restore</button>
-                  } @else if (isCustomer(u)) {
+                  @if (user.deleted) {
+                    <button class="approve small" type="button" [disabled]="user.busy" (click)="restore(user)">Restore</button>
+                  } @else if (isCustomer(user)) {
                     <span class="muted">Auto-approved</span>
-                  } @else if (isPending(u)) {
-                    <button class="approve small" type="button" [disabled]="u.busy" (click)="approve(u)">Approve</button>
-                    <button class="danger small" type="button" [disabled]="u.busy" (click)="reject(u)">Reject</button>
-                  } @else if (isActive(u)) {
-                    <button class="subtle small" type="button" [disabled]="u.busy" (click)="deactivate(u)">Deactivate</button>
+                  } @else if (isPending(user)) {
+                    <button class="approve small" type="button" [disabled]="user.busy" (click)="approve(user)">Approve</button>
+                    <button class="danger small" type="button" [disabled]="user.busy" (click)="reject(user)">Reject</button>
+                  } @else if (isActive(user)) {
+                    <button class="subtle small" type="button" [disabled]="user.busy" (click)="deactivate(user)">Deactivate</button>
                   } @else {
-                    <button class="approve small" type="button" [disabled]="u.busy" (click)="approve(u)">Approve</button>
+                    <button class="approve small" type="button" [disabled]="user.busy" (click)="approve(user)">Approve</button>
                   }
-                  @if (u.msg) {
-                    <span class="row-msg" [class.success]="u.msg.tone === 'success'" [class.error]="u.msg.tone === 'error'">
-                      {{ u.msg.text }}
+                  @if (user.rowMessage) {
+                    <span class="row-msg"
+                          [class.success]="user.rowMessage.tone === 'success'"
+                          [class.error]="user.rowMessage.tone === 'error'">
+                      {{ user.rowMessage.text }}
                     </span>
                   }
                 </div>

@@ -1,6 +1,4 @@
 export type ScheduleStatus = 'SCHEDULED' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
-// Aligned with backend enum DispatchStatus.java. The old "EXECUTED" string
-// was a frontend-only label that doesn't match what the API returns.
 export type DispatchStatus = 'SUCCESS' | 'PARTIAL' | 'FAILED' | 'MANUAL_OVERRIDE' | 'PENDING';
 
 export interface GenerationSchedule {
@@ -11,7 +9,7 @@ export interface GenerationSchedule {
   targetKw: number;
   createdBy: string;
   createdAt: string;
-  status: ScheduleStatus | string;
+  status: string;
 }
 
 export interface ScheduleRequest {
@@ -27,13 +25,11 @@ export interface DispatchRecord {
   scheduleId: number;
   executedAt: string;
   executedBy: number;
-  /** Denormalised on the server at execute time. May be missing on older rows. */
   executedByName?: string;
   executedByUsername?: string;
   actualKw: number;
-  /** Snapshot of the schedule's targetKw at execute time. */
   targetKw?: number;
-  status: DispatchStatus | string;
+  status: string;
   notes: string;
 }
 

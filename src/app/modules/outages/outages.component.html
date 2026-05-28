@@ -8,8 +8,8 @@
 
   @if (loading()) {
     <p class="status">Loading…</p>
-  } @else if (error()) {
-    <p class="status error">{{ error() }}</p>
+  } @else if (errorMessage()) {
+    <p class="status error">{{ errorMessage() }}</p>
   } @else {
     <div class="table-wrap">
       <table class="flat">

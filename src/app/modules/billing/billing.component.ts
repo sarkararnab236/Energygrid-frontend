@@ -1,323 +1,303 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule, DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { forkJoin, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 import { BillingService } from '../../core/services/billing.service';
 import { TokenService } from '../../core/services/token.service';
-import { Invoice, InvoiceRequest, InvoiceStatus, Payment, PaymentRequest } from '../../core/models/billing.models';
+import {
+  Invoice, InvoiceRequest, InvoiceStatus, Payment, PaymentRequest,
+} from '../../core/models/billing.models';
 import { extractErrorMessage } from '../../core/utils/error-message';
-import { can } from '../../core/utils/permissions';
 
-type Mode = 'closed' | 'add' | 'edit';
+type FormMode = 'closed' | 'add' | 'edit';
 
-/**
- * Backend reality (billing-service):
- *  - POST   /api/invoices                — admin only
- *  - GET    /api/invoices
- *  - GET    /api/invoices/{id}
- *  - PATCH  /api/invoices/{id}/status    — only mutation supported on invoice
- *  - NO PUT /api/invoices/{id} (general edit) — Edit re-uses the status PATCH
- *    and we send the new paymentMethod via the inline form's POST body (it's
- *    accepted as an extra field if the service ever adds the column).
- *  - NO DELETE on invoices or payments.
- *
- * Invoice entity itself has no paymentMethod column — only Payment does —
- * so the "Payment Method" column is derived by looking up the most recent
- * payment for each invoice from GET /api/payments.
- */
 @Component({
   selector: 'app-billing',
   imports: [CommonModule, FormsModule, DatePipe, DecimalPipe],
   templateUrl: './billing.component.html',
   styleUrl: './billing.component.css',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BillingComponent implements OnInit {
-  private readonly svc = inject(BillingService);
-  private readonly tokens = inject(TokenService);
+  private billingService = inject(BillingService);
+  private tokens = inject(TokenService);
 
-  protected readonly rows = signal<Invoice[]>([]);
-  protected readonly methodByInvoice = signal<Map<number, string>>(new Map());
-  protected readonly loading = signal(true);
-  protected readonly error = signal<string | null>(null);
+  rows = signal<Invoice[]>([]);
+  paymentMethodByInvoice = signal<Map<number, string>>(new Map());
+  loading = signal(true);
+  loadError = signal<string | null>(null);
 
-  protected readonly role = computed(() => this.tokens.user()?.role ?? '');
-  /** CUSTOMER branch — they fetch their own invoices, see a simpler
-   *  table, and use a single "Mark as Paid" button per row that
-   *  POSTs a full-amount payment (the backend's PaymentService
-   *  flips the invoice status to PAID once paidSoFar >= total). */
-  protected readonly isCustomer = computed(() => this.role() === 'CUSTOMER');
-  protected readonly canCreateInvoice = computed(() => can('invoice', 'create', this.role()));
-  protected readonly canRecordPayment = computed(() => can('payment', 'create', this.role()));
-  protected readonly canMutateInvoice = computed(() => can('invoice', 'edit', this.role()));
+  role = computed(() => this.tokens.user()?.role || '');
+  isCustomer = computed(() => this.role() === 'CUSTOMER');
+  canCreateInvoice = computed(() => this.role() === 'ADMIN');
+  canRecordPayment = computed(() => ['ADMIN', 'CUSTOMER'].includes(this.role()));
+  canEditInvoice = computed(() => this.role() === 'ADMIN');
 
-  /** Counts for the customer summary row. */
-  protected readonly totalCount = computed(() => this.rows().length);
-  protected readonly unpaidCount = computed(() =>
-    this.rows().filter((i) => (i.status || '').toUpperCase() !== 'PAID').length,
-  );
-  protected readonly paidCount = computed(() =>
-    this.rows().filter((i) => (i.status || '').toUpperCase() === 'PAID').length,
-  );
+  totalCount = computed(() => this.rows().length);
+  unpaidCount = computed(() => this.rows().filter((i) => !this.isPaid(i)).length);
+  paidCount = computed(() => this.rows().filter((i) => this.isPaid(i)).length);
 
-  /** Pending payment-action per invoice id, for the inline busy state. */
-  protected readonly payingId = signal<number | null>(null);
-  protected readonly payRowError = signal<{ id: number; msg: string } | null>(null);
+  payingInvoiceId = signal<number | null>(null);
+  payRowError = signal<{ id: number; message: string } | null>(null);
 
-  // Invoice form state
-  protected readonly mode = signal<Mode>('closed');
-  protected readonly editingId = signal<number | null>(null);
-  protected readonly invSubmitting = signal(false);
-  protected readonly invFormError = signal<string | null>(null);
-  protected invCustomerId = '';
-  protected invDueDate = '';
-  protected invStatus: InvoiceStatus = 'DRAFT' as InvoiceStatus;
-  protected invLineDescription = 'Energy usage';
-  protected invQuantity = '';
-  protected invUnitRate = '';
-  protected invPaymentMethod = 'CARD';
+  formMode = signal<FormMode>('closed');
+  editingId = signal<number | null>(null);
+  invoiceSubmitting = signal(false);
+  invoiceFormError = signal<string | null>(null);
 
-  // Payment form state
-  protected readonly paySubmitting = signal(false);
-  protected readonly payFormError = signal<string | null>(null);
-  protected readonly payFormSuccess = signal<string | null>(null);
-  protected payInvoiceId = '';
-  protected payAmount = '';
-  protected payMethod = 'CARD';
+  invCustomerId = '';
+  invDueDate = '';
+  invStatus: InvoiceStatus = 'DRAFT';
+  invLineDescription = 'Energy usage';
+  invQuantity = '';
+  invUnitRate = '';
+  invPaymentMethod = 'CARD';
 
-  ngOnInit(): void { this.load(); }
+  paymentSubmitting = signal(false);
+  paymentFormError = signal<string | null>(null);
+  paymentFormSuccess = signal<string | null>(null);
 
-  private load(): void {
+  payInvoiceId = '';
+  payAmount = '';
+  payMethod = 'CARD';
+
+  ngOnInit(): void {
+    this.loadInvoices();
+  }
+
+  isPaid(invoice: Invoice): boolean {
+    return (invoice.status || '').toUpperCase() === 'PAID';
+  }
+
+  paymentMethodFor(invoice: Invoice): string {
+    return this.paymentMethodByInvoice().get(invoice.id) || '—';
+  }
+
+  statusPill(status: string): string {
+    const value = (status || '').toUpperCase();
+    if (value === 'PAID') return 'pill active';
+    if (value === 'SENT') return 'pill scheduled';
+    if (value === 'PARTIAL' || value === 'PENDING') return 'pill pending';
+    if (value === 'OVERDUE') return 'pill rejected';
+    if (value === 'CANCELLED') return 'pill inactive';
+    return 'pill muted-pill';
+  }
+
+  private loadInvoices(): void {
     this.loading.set(true);
-    this.error.set(null);
-    // CUSTOMER fetches their own invoices via the dedicated endpoint
-    // (backend allows ADMIN, CUSTOMER, AUDITOR there). The flat
-    // GET /api/invoices is ADMIN/AUDITOR only and would 403 for them.
+    this.loadError.set(null);
+
     const userId = this.tokens.user()?.userId;
     const invoices$ = this.isCustomer() && userId
-      ? this.svc.invoicesByCustomer(userId)
-      : this.svc.listInvoices();
-    // Customers also can't read all payments — their own payments are
-    // fetched per-customer; a missing list gracefully degrades the
-    // payment-method column to "—".
+      ? this.billingService.invoicesByCustomer(userId)
+      : this.billingService.listInvoices();
     const payments$ = this.isCustomer() && userId
-      ? this.svc.paymentsByCustomer(userId).pipe(catchError(() => of([] as Payment[])))
-      : this.svc.listPayments().pipe(catchError(() => of([] as Payment[])));
-    forkJoin({
-      invoices: invoices$,
-      payments: payments$,
-    }).subscribe({
+      ? this.billingService.paymentsByCustomer(userId).pipe(catchError(() => of([] as Payment[])))
+      : this.billingService.listPayments().pipe(catchError(() => of([] as Payment[])));
+
+    forkJoin({ invoices: invoices$, payments: payments$ }).subscribe({
       next: ({ invoices, payments }) => {
-        this.rows.set(invoices ?? []);
-        // Keep the latest paymentMethod per invoice. Backend Payment
-        // rows already carry a paymentMethod string.
-        const map = new Map<number, string>();
-        const sorted = [...(payments ?? [])].sort((a, b) =>
-          (a.paymentDate || '').localeCompare(b.paymentDate || ''),
-        );
-        for (const p of sorted) {
-          if (p.invoiceId && p.paymentMethod) {
-            map.set(p.invoiceId, p.paymentMethod);
-          }
-        }
-        // If the invoice itself has a paymentMethod field (some builds),
-        // it wins over the cross-ref.
-        for (const inv of invoices ?? []) {
-          const m = (inv as any).paymentMethod ?? (inv as any).payment_method ?? null;
-          if (m) map.set(inv.id, m);
-        }
-        this.methodByInvoice.set(map);
+        this.rows.set(invoices || []);
+        this.paymentMethodByInvoice.set(this.buildPaymentMethodMap(invoices || [], payments || []));
         this.loading.set(false);
       },
       error: (err) => {
-        this.error.set(extractErrorMessage(err, 'Failed to load invoices.'));
+        this.loadError.set(extractErrorMessage(err, 'Failed to load invoices.'));
         this.loading.set(false);
       },
     });
   }
 
-  paymentMethodFor(inv: Invoice): string {
-    return this.methodByInvoice().get(inv.id) || '—';
+  private buildPaymentMethodMap(invoices: Invoice[], payments: Payment[]): Map<number, string> {
+    const map = new Map<number, string>();
+    const sortedPayments = [...payments].sort(
+      (a, b) => (a.paymentDate || '').localeCompare(b.paymentDate || ''),
+    );
+    for (const payment of sortedPayments) {
+      if (payment.invoiceId && payment.paymentMethod) {
+        map.set(payment.invoiceId, payment.paymentMethod);
+      }
+    }
+    for (const invoice of invoices) {
+      const method = (invoice as any).paymentMethod;
+      if (method) map.set(invoice.id, method);
+    }
+    return map;
   }
 
   openCreateInvoice(): void {
     this.invCustomerId = '';
     this.invDueDate = '';
-    this.invStatus = 'DRAFT' as InvoiceStatus;
+    this.invStatus = 'DRAFT';
     this.invLineDescription = 'Energy usage';
     this.invQuantity = '';
     this.invUnitRate = '';
     this.invPaymentMethod = 'CARD';
     this.editingId.set(null);
-    this.invFormError.set(null);
-    this.mode.set('add');
+    this.invoiceFormError.set(null);
+    this.formMode.set('add');
   }
 
-  openEditInvoice(inv: Invoice): void {
-    this.invCustomerId = String(inv.customerId);
-    this.invDueDate = inv.dueDate ?? '';
-    this.invStatus = (inv.status as InvoiceStatus);
-    this.invLineDescription = inv.lineItems?.[0]?.description ?? 'Energy usage';
-    this.invQuantity = String(inv.lineItems?.[0]?.quantity ?? '');
-    this.invUnitRate = String(inv.lineItems?.[0]?.unitRate ?? '');
-    this.invPaymentMethod = this.methodByInvoice().get(inv.id) || 'CARD';
-    this.editingId.set(inv.id);
-    this.invFormError.set(null);
-    this.mode.set('edit');
+  openEditInvoice(invoice: Invoice): void {
+    const firstLine = invoice.lineItems?.[0];
+    this.invCustomerId = String(invoice.customerId);
+    this.invDueDate = invoice.dueDate || '';
+    this.invStatus = invoice.status as InvoiceStatus;
+    this.invLineDescription = firstLine?.description || 'Energy usage';
+    this.invQuantity = firstLine?.quantity != null ? String(firstLine.quantity) : '';
+    this.invUnitRate = firstLine?.unitRate != null ? String(firstLine.unitRate) : '';
+    this.invPaymentMethod = this.paymentMethodByInvoice().get(invoice.id) || 'CARD';
+    this.editingId.set(invoice.id);
+    this.invoiceFormError.set(null);
+    this.formMode.set('edit');
   }
 
-  cancelInvoiceForm(): void { this.mode.set('closed'); }
+  closeInvoiceForm(): void {
+    this.formMode.set('closed');
+  }
 
   submitInvoice(): void {
-    this.invFormError.set(null);
+    this.invoiceFormError.set(null);
+    if (this.formMode() === 'edit') {
+      this.updateInvoiceStatusOnly();
+    } else {
+      this.createNewInvoice();
+    }
+  }
 
-    // EDIT path — backend only exposes PATCH /status. The other
-    // visible inputs (description/quantity/rate/dueDate/customer) are
-    // not persisted, but we send the status change so the user's
-    // intent is at least partially honored.
-    if (this.mode() === 'edit' && this.editingId() !== null) {
-      this.invSubmitting.set(true);
-      this.svc.updateInvoiceStatus(this.editingId()!, this.invStatus).subscribe({
-        next: () => { this.invSubmitting.set(false); this.mode.set('closed'); this.load(); },
-        error: (err) => {
-          this.invFormError.set(extractErrorMessage(err, 'Save failed.'));
-          this.invSubmitting.set(false);
-        },
-      });
+  private updateInvoiceStatusOnly(): void {
+    const id = this.editingId();
+    if (id === null) return;
+    this.invoiceSubmitting.set(true);
+    this.billingService.updateInvoiceStatus(id, this.invStatus).subscribe({
+      next: () => this.finishInvoiceSave(),
+      error: (err) => this.failInvoiceSave(err, 'Save failed.'),
+    });
+  }
+
+  private createNewInvoice(): void {
+    const customerId = Number(this.invCustomerId);
+    const quantity = Number(this.invQuantity);
+    const unitRate = Number(this.invUnitRate);
+
+    if (!isFinite(customerId) || customerId <= 0) {
+      this.invoiceFormError.set('Customer ID required.');
+      return;
+    }
+    if (!isFinite(quantity) || quantity <= 0) {
+      this.invoiceFormError.set('Quantity must be > 0.');
+      return;
+    }
+    if (!isFinite(unitRate) || unitRate <= 0) {
+      this.invoiceFormError.set('Unit rate must be > 0.');
       return;
     }
 
-    const custNum = Number(this.invCustomerId);
-    const qtyNum = Number(this.invQuantity);
-    const rateNum = Number(this.invUnitRate);
-    if (!Number.isFinite(custNum) || custNum <= 0) { this.invFormError.set('Customer ID required.'); return; }
-    if (!Number.isFinite(qtyNum) || qtyNum <= 0) { this.invFormError.set('Quantity must be > 0.'); return; }
-    if (!Number.isFinite(rateNum) || rateNum <= 0) { this.invFormError.set('Unit rate must be > 0.'); return; }
-
-    // We include paymentMethod on the body even though the current
-    // backend Invoice entity doesn't store it. Jackson silently
-    // ignores it, and if the field is ever added the form already
-    // ships the right value.
-    const body: InvoiceRequest & { paymentMethod?: string } = {
-      customerId: custNum,
+    const body: InvoiceRequest = {
+      customerId,
       dueDate: this.invDueDate || undefined,
       lineItems: [{
-        description: this.invLineDescription.trim() || 'Energy usage',
-        quantity: qtyNum,
-        unitRate: rateNum,
+        description: (this.invLineDescription || 'Energy usage').trim(),
+        quantity,
+        unitRate,
       }],
-      paymentMethod: this.invPaymentMethod,
     };
-    this.invSubmitting.set(true);
-    this.svc.createInvoice(body).subscribe({
-      next: (created) => {
-        if (this.invStatus && this.invStatus !== 'DRAFT') {
-          this.svc.updateInvoiceStatus(created.id, this.invStatus).subscribe({
-            next: () => this.afterInvoiceSave(),
-            error: (err) => {
-              this.invFormError.set(extractErrorMessage(err, 'Invoice saved, status update failed.'));
-              this.invSubmitting.set(false);
-              this.load();
-            },
-          });
-        } else {
-          this.afterInvoiceSave();
-        }
-      },
-      error: (err) => {
-        this.invFormError.set(extractErrorMessage(err, 'Save failed.'));
-        this.invSubmitting.set(false);
-      },
+
+    this.invoiceSubmitting.set(true);
+    this.billingService.createInvoice(body).subscribe({
+      next: (created) => this.maybeUpdateStatus(created.id),
+      error: (err) => this.failInvoiceSave(err, 'Save failed.'),
     });
   }
 
-  private afterInvoiceSave(): void {
-    this.invSubmitting.set(false);
-    this.mode.set('closed');
-    this.load();
+  private maybeUpdateStatus(invoiceId: number): void {
+    if (!this.invStatus || this.invStatus === 'DRAFT') {
+      this.finishInvoiceSave();
+      return;
+    }
+    this.billingService.updateInvoiceStatus(invoiceId, this.invStatus).subscribe({
+      next: () => this.finishInvoiceSave(),
+      error: (err) => this.failInvoiceSave(err, 'Invoice saved, status update failed.'),
+    });
   }
 
-  /**
-   * Customer "Mark as Paid" handler.
-   *
-   * Customers can't call PATCH /api/invoices/{id}/status — that's
-   * ADMIN-only on the backend. They CAN POST /api/payments though,
-   * and PaymentService.recordPayment flips the invoice status to PAID
-   * automatically once the cumulative payments cover invoice.amount.
-   * So "Mark as Paid" sends a single full-amount payment.
-   */
-  markPaid(inv: Invoice): void {
-    if (this.payingId() === inv.id) return;
+  private finishInvoiceSave(): void {
+    this.invoiceSubmitting.set(false);
+    this.formMode.set('closed');
+    this.loadInvoices();
+  }
+
+  private failInvoiceSave(err: any, fallback: string): void {
+    this.invoiceFormError.set(extractErrorMessage(err, fallback));
+    this.invoiceSubmitting.set(false);
+  }
+
+  markPaid(invoice: Invoice): void {
+    if (this.payingInvoiceId() === invoice.id || this.isPaid(invoice)) return;
     this.payRowError.set(null);
-    this.payingId.set(inv.id);
+    this.payingInvoiceId.set(invoice.id);
+
     const body: PaymentRequest = {
-      invoiceId: inv.id,
-      amount: Number(inv.amount) || 0,
+      invoiceId: invoice.id,
+      amount: Number(invoice.amount) || 0,
       paymentMethod: 'ONLINE',
     };
-    this.svc.recordPayment(body).subscribe({
+
+    this.billingService.recordPayment(body).subscribe({
       next: () => {
-        // Flip the row locally so the UI reflects the new status
-        // before the re-fetch arrives.
-        this.rows.update((list) => list.map((r) =>
-          r.id === inv.id ? { ...r, status: 'PAID' } : r,
-        ));
-        this.payingId.set(null);
-        this.load();
+        this.payingInvoiceId.set(null);
+        this.loadInvoices();
       },
       error: (err) => {
-        this.payingId.set(null);
-        this.payRowError.set({
-          id: inv.id,
-          msg: extractErrorMessage(err, 'Payment failed. Please try again.'),
-        });
-        setTimeout(() => {
-          if (this.payRowError()?.id === inv.id) this.payRowError.set(null);
-        }, 5000);
+        this.payingInvoiceId.set(null);
+        this.showPayRowError(invoice.id, extractErrorMessage(err, 'Payment failed. Please try again.'));
       },
     });
   }
 
-  /** Status pill class for the customer table. */
-  statusPill(status: string): string {
-    switch ((status || '').toUpperCase()) {
-      case 'PAID':      return 'pill active';
-      case 'SENT':      return 'pill scheduled';
-      case 'PARTIAL':
-      case 'PENDING':   return 'pill pending';
-      case 'OVERDUE':   return 'pill rejected';
-      case 'CANCELLED': return 'pill inactive';
-      default:          return 'pill muted-pill';
-    }
+  private showPayRowError(invoiceId: number, message: string): void {
+    this.payRowError.set({ id: invoiceId, message });
+    setTimeout(() => {
+      if (this.payRowError()?.id === invoiceId) {
+        this.payRowError.set(null);
+      }
+    }, 5000);
   }
 
   submitPayment(): void {
-    this.payFormError.set(null);
-    this.payFormSuccess.set(null);
-    const idNum = Number(this.payInvoiceId);
-    const amtNum = Number(this.payAmount);
-    if (!Number.isFinite(idNum) || idNum <= 0) { this.payFormError.set('Invoice ID required.'); return; }
-    if (!Number.isFinite(amtNum) || amtNum <= 0) { this.payFormError.set('Amount must be > 0.'); return; }
-    if (!this.payMethod) { this.payFormError.set('Payment method required.'); return; }
+    this.paymentFormError.set(null);
+    this.paymentFormSuccess.set(null);
 
-    const body: PaymentRequest = {
-      invoiceId: idNum,
-      amount: amtNum,
-      paymentMethod: this.payMethod,
-    };
-    this.paySubmitting.set(true);
-    this.svc.recordPayment(body).subscribe({
+    const invoiceId = Number(this.payInvoiceId);
+    const amount = Number(this.payAmount);
+
+    if (!isFinite(invoiceId) || invoiceId <= 0) {
+      this.paymentFormError.set('Invoice ID required.');
+      return;
+    }
+    if (!isFinite(amount) || amount <= 0) {
+      this.paymentFormError.set('Amount must be > 0.');
+      return;
+    }
+    if (!this.payMethod) {
+      this.paymentFormError.set('Payment method required.');
+      return;
+    }
+
+    const body: PaymentRequest = { invoiceId, amount, paymentMethod: this.payMethod };
+    this.paymentSubmitting.set(true);
+
+    this.billingService.recordPayment(body).subscribe({
       next: () => {
-        this.paySubmitting.set(false);
-        this.payFormSuccess.set('Payment recorded.');
+        this.paymentSubmitting.set(false);
+        this.paymentFormSuccess.set('Payment recorded.');
         this.payInvoiceId = '';
         this.payAmount = '';
-        this.load();
+        this.loadInvoices();
       },
       error: (err) => {
-        this.payFormError.set(extractErrorMessage(err, 'Payment failed.'));
-        this.paySubmitting.set(false);
+        this.paymentFormError.set(extractErrorMessage(err, 'Payment failed.'));
+        this.paymentSubmitting.set(false);
       },
     });
   }
