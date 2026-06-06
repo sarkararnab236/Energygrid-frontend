@@ -1,6 +1,6 @@
 import { Component } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
-import { ToastsContainerComponent } from './shared/toasts-container.component';
+import { ToastsContainerComponent } from './components/toast/toasts-container.component';
 
 @Component({
   selector: 'app-root',

@@ -41,6 +41,7 @@ html, body {
   font-size: 14px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
+  scroll-behavior: smooth;
 }
 
 a { color: var(--primary); text-decoration: none; }
